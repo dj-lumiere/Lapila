@@ -221,6 +221,9 @@ public sealed partial class Compiler
 
     private string? ConformsUncached(ConceptDecl concept, List<DType> args, string file, Pos at, string key)
     {
+        // Every type obeys `Unknown`: a place of it keeps a value of any type.
+        if (Dispatch.IsUnknown(concept)) return null;
+
         var cenv = new TypeEnv(concept.File);
         for (int i = 0; i < concept.TypeParams.Count; i++) cenv.Bind(concept.TypeParams[i], args[i]);
         var supers = concept.Clauses.Where(c => c.Kind == "conform").SelectMany(c => c.Concepts).ToList();

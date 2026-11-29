@@ -1,0 +1,1 @@
+StoredOperationError: 'Goblin' has no hash, so a stored value of it can't be compared or hashed.

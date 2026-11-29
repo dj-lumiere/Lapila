@@ -1,0 +1,16 @@
+slime 2
+is slime: true
+number 5
+is slime: false
+goblin 7
+is slime: false
+number 5
+is slime: false
+Slime 5 Goblin
+got slime 2
+not a slime
+5 == 5: true, 5 == slime: false
+same goblin: true
+hashes alike: true
+goblin 7 ends
+the end

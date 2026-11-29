@@ -16,6 +16,13 @@ namespace Lapila;
 /// then the memory back to its manager).
 public static class Dispatch
 {
+    /// Whether `c` is `Unknown`, the protocol every type obeys: a place of it keeps a value of any type.
+    public static bool IsUnknown(ConceptDecl c) => c.Name == "Unknown" && c.Module == "System";
+
+    /// The dispatch kinds of the routines the builder writes for a place of its own: `represent_into` on every place,
+    /// `eq` and `hash` on a place of `Unknown`.
+    public const string UnknownRepresent = "unknown_represent", UnknownEq = "unknown_eq", UnknownHash = "unknown_hash";
+
     /// The annotation of the entity the builder declares for a protocol.
     public const string PlaceMark = "protocol_place";
 
@@ -140,6 +147,24 @@ public static class Dispatch
         sb.Append($"### The type id of the value.\n### :returns: The type id.\n@readonly\nroutine @{handle}.dispatch_type_id() -> U64\n    return me.id.peek()\n\n");
         sb.Append($"### The address of the value.\n### :returns: The address.\nroutine @{handle}.dispatch_address() -> @Byte\n    return me.at.peek()\n\n");
         sb.Append($"### Ends the value.\n@{RoutineMark}(\"destruct\")\nroutine @{handle}.destruct() -> None\n    return\n");
+        sb.Append($"\n### Whether the value kept here is a `TKept`.\n### :typeparam TKept: The type asked for.\n### :returns: True when the value's type is `TKept`.\n"
+                  + $"@readonly\nroutine @{handle}.is[TKept]() -> Bool\nneeds AnyType TKept\n    return me.id.peek() == typeid[TKept]()\n");
+        sb.Append($"\n### A copy of the record kept here, when it is a `TKept`. An entity kept here is reached with `when ... is T as t`.\n"
+                  + "### :typeparam TKept: The type asked for.\n### :returns: The copy.\n### :throws: {StoredTypeError} when the value kept here is not a `TKept`.\n"
+                  + $"@readonly\nroutine @{handle}.to[TKept]() -> TKept\nneeds AnyType TKept\n    if me.id.peek() != typeid[TKept]()\n"
+                  + "        throw StoredTypeError(asked: type_name[TKept]())\n    return me.at.peek().to[@TKept]().peek()\n");
+        // The stored value shows itself as the value, unless the protocol asks for that routine itself.
+        if (routines.All(x => x.Req.Name != "represent_into"))
+            sb.Append($"\n### Writes the value kept here, as its own type writes it.\n### :typeparam TWriter: The type of the Writer.\n### :param out: The Writer.\n"
+                      + $"@readonly\n@{RoutineMark}(\"{UnknownRepresent}\")\nroutine @{handle}.represent_into[TWriter](out: @TWriter) -> None\nneeds TWriter obeys Writer\n    return\n");
+        if (IsUnknown(c))
+        {
+            // A value of any type compares and hashes as itself, when its type does.
+            sb.Append($"\n### Whether the value kept here equals the one `other` keeps: values of one type, by that type's `eq`.\n### :param other: The other value.\n### :returns: True when they are equal.\n"
+                      + $"@readonly\n@{RoutineMark}(\"{UnknownEq}\")\nroutine @{handle}.eq(other: %{handle}) -> Bool\n    return false\n");
+            sb.Append($"\n### The hash of the value kept here, by its type's `hash`.\n### :returns: The hash.\n"
+                      + $"@readonly\n@{RoutineMark}(\"{UnknownHash}\")\nroutine @{handle}.hash() -> U64\n    return 0\n");
+        }
         var tokens = new Lexer(c.File, sb.ToString(), c.Pos.Line, c.Pos.Col).Lex();
         var implicitMark = new Annotation("derived", [new AnnotationArg(null, "implicit", false)], c.Pos);
         var selection = c.Annotations.Where(a => a.Name is "target" or "feature").ToList();
@@ -183,10 +208,15 @@ public static class Dispatch
     /// a value.
     /// With `known` the place holds `TReach0` for certain, and the body calls its routine without a test.
     public static string Body(string kind, string name, string protocol, List<string> typeArgs, List<(string Name, bool Steal)> args, bool returns, int count,
-        bool known = false)
+        bool known = false, List<ArmForm>? forms = null)
     {
         // The header names the parameters only so the lines see them: the routine's own header stays.
         var sb = new StringBuilder($"routine @DispatchOwner.dispatch_body({string.Join(", ", args.Select(a => $"{a.Name}: U8"))}) -> None\n");
+        if (kind is UnknownRepresent or UnknownEq or UnknownHash)
+        {
+            sb.Append(UnknownBody(kind, count, forms ?? []));
+            return sb.ToString();
+        }
         if (kind == "self")
         {
             sb.Append($"    build_error(\"'{name}' takes or gives Me, the value's own type, and a stored {protocol} may hold any type that obeys "
@@ -220,6 +250,44 @@ public static class Dispatch
             }
             sb.Append($"    if dispatch_id == typeid[{ReachPrefix}{i}]()\n");
             sb.Append(returns ? $"        return {call}\n" : $"        {call}\n        return\n");
+        }
+        sb.Append("    unreachable\n");
+        return sb.ToString();
+    }
+
+    /// What an arm's type has of a routine a place of `Unknown` writes for itself: the routine on a value it reads a
+    /// copy of, the routine on an entity it reaches where it is, or none.
+    public enum ArmForm { Value, Entity, Missing }
+
+    /// The lines of `represent_into`, `eq` or `hash` of a place of `Unknown` over `count` arm types.
+    private static string UnknownBody(string kind, int count, List<ArmForm> forms)
+    {
+        var sb = new StringBuilder();
+        if (count == 0)
+        {
+            sb.Append(kind == UnknownRepresent ? "    return\n" : kind == UnknownEq ? "    return true\n" : "    return 0\n");
+            return sb.ToString();
+        }
+        sb.Append("    dispatch_id: U64 = me.id.peek()\n");
+        if (kind == UnknownEq) sb.Append("    if dispatch_id != other.id.peek()\n        return false\n");
+        for (int i = 0; i < count; i++)
+        {
+            string t = $"{ReachPrefix}{i}";
+            string mine = $"me.at.peek().to[@{t}]()";
+            string yours = $"other.at.peek().to[@{t}]()";
+            ArmForm form = i < forms.Count ? forms[i] : ArmForm.Missing;
+            sb.Append($"    if dispatch_id == typeid[{t}]()\n");
+            sb.Append((kind, form) switch
+            {
+                (UnknownRepresent, ArmForm.Value) => $"        {mine}.peek().represent_into(out: out)\n        return\n",
+                (UnknownRepresent, ArmForm.Entity) => $"        {mine}.represent_into(out: out)\n        return\n",
+                (UnknownRepresent, _) => $"        out.write(\"{{type_name[{t}]()}}\")\n        return\n",
+                (UnknownEq, ArmForm.Value) => $"        return {mine}.peek() == {yours}.peek()\n",
+                (UnknownEq, ArmForm.Entity) => $"        return {mine}.same(other: {yours})\n",
+                (UnknownEq, _) => $"        stored_operation_missing(operation: \"eq\", type_name: type_name[{t}]())\n        return false\n",
+                (_, ArmForm.Value) => $"        return {mine}.peek().hash()\n",
+                _ => $"        return stored_operation_missing(operation: \"hash\", type_name: type_name[{t}]())\n",
+            });
         }
         sb.Append("    unreachable\n");
         return sb.ToString();
@@ -296,6 +364,25 @@ public sealed partial class Compiler
     private static RecordType? PlaceThroughParam(Instance inst) =>
         inst.Params.Count > 0 ? Dispatch.PlaceThrough(inst.Params[0]) : null;
 
+    /// What `t` has of the routine an `Unknown` place's dispatch `kind` calls: an entity shows itself where it is and
+    /// compares by being the same entity (it has no hash of its own), a value by the protocol it obeys.
+    private Dispatch.ArmForm ArmFormOf(string kind, DType t, RoutineDecl decl)
+    {
+        bool entity = Entities.Holds(t);
+        if (entity && kind != Dispatch.UnknownRepresent)
+            return kind == Dispatch.UnknownHash ? Dispatch.ArmForm.Missing : Dispatch.ArmForm.Entity;
+        string protocol = kind switch
+        {
+            Dispatch.UnknownRepresent => "Representable",
+            Dispatch.UnknownEq => "Equatable",
+            _ => "Hashable",
+        };
+        var concept = _conceptDecls.GetValueOrDefault(protocol)?.FirstOrDefault(c => c.IsLibrary && c.Module.StartsWith("System", StringComparison.Ordinal));
+        return concept is not null && Conforms(concept, [t], decl.File, decl.Pos) is null
+            ? entity ? Dispatch.ArmForm.Entity : Dispatch.ArmForm.Value
+            : Dispatch.ArmForm.Missing;
+    }
+
     /// Puts the body of a dispatch routine in place for the types that reach it now, and gives the environment that
     /// binds them (`TReach0`, ...).
     public TypeEnv PrepareDispatch(Instance inst, Func<DType, bool> handedOn)
@@ -310,7 +397,11 @@ public sealed partial class Compiler
         var env = inst.Env.Clone();
         for (int i = 0; i < types.Count; i++) env.Bind($"{Dispatch.ReachPrefix}{i}", types[i]);
         var args = decl.Params.Skip(1).Select((p, i) => (p.Name, handedOn(inst.Params[i + 1]))).ToList();
-        string text = Dispatch.Body(kind, decl.Name, place.Name, decl.TypeParams, args, inst.Ret is not VoidType, types.Count, known is not null);
+        var forms = kind is Dispatch.UnknownRepresent or Dispatch.UnknownEq or Dispatch.UnknownHash
+            ? types.Select(t => ArmFormOf(kind, t, decl)).ToList()
+            : null;
+        string text = Dispatch.Body(kind, decl.Name, place.Name, decl.TypeParams, args, inst.Ret is not VoidType, types.Count, known is not null,
+            forms);
         var tokens = new Lexer(decl.File, text, decl.Pos.Line, decl.Pos.Col).Lex();
         var body = (RoutineDecl)new Parser(tokens, decl.File, decl.IsLibrary, acceptLegacy: true).ParseModule().Decls.Single(d => d is RoutineDecl);
         decl.Blocks!.Clear();

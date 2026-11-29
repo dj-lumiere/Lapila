@@ -1,0 +1,22 @@
+### An entity kept in a place of `Unknown` has no hash of its own: asking for the hash stops the program, naming the type.
+import Collections
+import Hosted
+
+entity Goblin
+    hp: S64
+
+### A goblin.
+### :param hp: The hit points.
+### :returns: The goblin.
+common routine Goblin.construct(hp: S64) -> Me
+    return Me(hp: hp)
+
+routine start() -> None
+    g: &Goblin <- .construct(hp: 7) from HEAP
+    xs: &List[Unknown] <- .construct(HEAP)
+    xs.add_last(steal g)
+    Console.show("hashing")
+    Console.show("{xs.getslot(0).hash()}")
+    Console.show("not reached")
+    drop xs
+    return
