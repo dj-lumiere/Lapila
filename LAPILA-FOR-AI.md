@@ -1352,6 +1352,15 @@ routine start() -> None
   the old value ends, then the new one goes in.
   The language server marks a call on a stored value with a gray `dispatch` inlay hint after the routine name, its
   tooltip listing the types that reach places of that protocol in this build (none in a `needs T obeys` body).
+  `x.is[Bat]()` and `try x.to[Bat]()` (a copy of a record, `none` when the type differs) exist on every stored place of
+  a protocol. A `{e}` hole on such a place writes the stored value with its `represent_into`, or the type's name when it
+  has none. **`Unknown`** is a protocol every type obeys: a place written `Unknown` (`&List[Unknown]`, a member
+  variable, `-> Unknown`) keeps a value of any type, put in as any protocol place is (`steal` of a `&T`: `a: &Slime <-
+  Slime(hp: 2)`, `xs.add_last(steal a)`). `when u is Slime as s`, `u.is[Slime]()`, `try u.to[Slime]()` ask what it is.
+  `u.eq(other: v)` and `u.hash()` use the value's own `eq` and `hash`: values of different types are never equal, an
+  entity compares as the same entity and has no hash, and a type with no `eq`/`hash` stops the program with
+  `StoredOperationError`. `Set[Unknown]` is not available (a set holds its keys by value). A value of another
+  protocol's place goes into an `Unknown` place as itself.
 - A bare literal doesn't bind a type parameter: bind it first (`n: S64 = 42`), then pass `n`.
 - **Overloads.** Routines of one name under one parent (a module's free routines, one type's routines) may differ in
   their parameter types (`me` included); a call picks the one whose parameter types are its arguments' types
