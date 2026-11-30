@@ -385,13 +385,13 @@ needs E obeys Crashable
 
 ### The kind the other language named.
 ### :returns: The name.
-infallible routine ForeignError.name() -> @[Byte]
+routine ForeignError.name() -> @[Byte]
     return me.kind
 
 ### Writes the description.
 ### :typeparam TWriter: The type of the Writer.
 ### :param out: The Writer the message goes to.
-infallible routine ForeignError.message_into[TWriter](out: @TWriter) -> None
+routine ForeignError.message_into[TWriter](out: @TWriter) -> None
 needs TWriter obeys Writer
     out.write("{me.description}")
     return
@@ -399,7 +399,7 @@ needs TWriter obeys Writer
 ### Writes what the marker of an open set of failures says: nothing throws it.
 ### :typeparam TWriter: The type of the Writer.
 ### :param out: The Writer the message goes to.
-infallible routine OpenFailure.message_into[TWriter](out: @TWriter) -> None
+routine OpenFailure.message_into[TWriter](out: @TWriter) -> None
 needs TWriter obeys Writer
     out.write("a failure the program doesn't name")
     return

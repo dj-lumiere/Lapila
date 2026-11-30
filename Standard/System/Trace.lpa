@@ -336,7 +336,7 @@ infallible routine failure_trace(seq: U32) -> @FailureTrace?
 ### of a failure nothing received adds after the crash trace. Nothing for 0 (an untraced build).
 ### :param seq: The failure's number.
 ### :param out: Where the text goes.
-infallible routine write_failure_trace[TWriter](seq: U32, out: @TWriter) -> None
+routine write_failure_trace[TWriter](seq: U32, out: @TWriter) -> None
 needs TWriter obeys Writer
     if seq == 0
         return
