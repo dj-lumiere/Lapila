@@ -8373,6 +8373,7 @@ public sealed partial class FunctionGen
     {
         string name = "$emitter";
         _values[name] = emitter;
+        _itemCheck = true;
         try
         {
             return EvalAny(new UnaryExpr("check", new MethodCallExpr(new ValueRef(name, l.Pos), "emit", [], [], l.Source!.Pos), l.Source!.Pos));
@@ -8380,8 +8381,12 @@ public sealed partial class FunctionGen
         finally
         {
             _values.Remove(name);
+            _itemCheck = false;
         }
     }
+
+    /// Inside a `for`'s `check emitter.emit()`: its end of iteration is not noted as a failure.
+    private bool _itemCheck;
 
     /// The hidden carried value of a `for` over an inclusive range: false once the index has reached the bound.
     internal const string LiveFlag = "$live";

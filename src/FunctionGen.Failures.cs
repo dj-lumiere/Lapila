@@ -214,7 +214,7 @@ public sealed partial class FunctionGen
             frame.Failures.AddRange(failures);
             if (frame.IsCheck)
             {
-                NoteLibraryFailure(slot, carrierLlvm, pos);
+                NoteLibraryFailure(slot, carrierLlvm, failures, pos);
                 TakeFromMold(slot, carrierLlvm, frame.Slot!, frame.SlotType!, pos);
             }
             Terminate($"br label %{frame.Fail.Label}");
@@ -290,12 +290,20 @@ public sealed partial class FunctionGen
     /// noted nothing: it is noted here, with the trace as it was when it was thrown (an untraced routine has no frame of
     /// its own, so the frames are this routine's and its callers'). A failure `try` drops is never noted, so `try a + b`
     /// is the addition and its overflow test, and a bare call that stops reports the same frames as its own trace.
-    private void NoteLibraryFailure(string slot, string carrierLlvm, Pos pos)
+    /// The `check emitter.emit()` of a `for` notes no `AbsentValueError`: that is the loop's end, which every loop
+    /// reaches once, and a note walks the whole trace.
+    private void NoteLibraryFailure(string slot, string carrierLlvm, List<DType> failures, Pos pos)
     {
         if (!_traced || !Emitting) return;
         string field = CarrierField(slot, carrierLlvm, 0);
         string tag = EmitTmp($"load i64, ptr {field}");
         string none = EmitTmp($"icmp ult i64 {tag}, 4294967296");
+        if (_itemCheck)
+            foreach (var end in failures.Where(IsEndOfIteration).Distinct())
+            {
+                string other = EmitTmp($"icmp ne i32 {EmitTmp($"trunc i64 {tag} to i32")}, {VariantType.TypeId(end)}");
+                none = EmitTmp($"and i1 {none}, {other}");
+            }
         var note = NewLBlock("note");
         var noted = NewLBlock("noted");
         Terminate($"br i1 {none}, label %{note.Label}, label %{noted.Label}");
