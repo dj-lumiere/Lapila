@@ -1,0 +1,18 @@
+token 0 ends
+token 1 ends
+token 2 ends
+token 3 ends
+ok: 3
+token 0 ends
+token 1 ends
+fail: none
+token 10 ends
+kept ok: 2
+token 10 ends
+kept body: none
+token 10 ends
+kept then: none
+token 20 ends
+arm ok: 20
+token 20 ends
+arm fail: none

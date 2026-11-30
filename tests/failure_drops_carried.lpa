@@ -1,0 +1,95 @@
+# A failure passing on drops what the routine holds through a loop's carried value: in the body, in then, after a
+# break, and with the same value passed on round after round. A drop of a carried value hands it into its own slot.
+# An arm's payload is dropped too when the arm fails.
+import Collections
+import Hosted
+
+### Counts things.
+entity Token
+    id: U64
+
+### A token.
+### :param id: Its number.
+### :returns: The token.
+common routine Token.construct(id: U64) -> Me
+    return Me(id: id)
+
+### Says that it ends.
+routine @Token.destruct() -> None
+    Console.show("token {me.id.peek()} ends")
+    return
+
+### Fails when `round` is `fail_at`.
+### :param round: The round.
+### :param fail_at: The failing round.
+routine probe(round: U64, fail_at: U64) -> None
+    if round == fail_at
+        throw UnacceptedValueError(description: "round")
+    return
+
+### Carries a token through the rounds of a loop and fails in round `fail_at`.
+### :param fail_at: The failing round.
+### :returns: The rounds done.
+routine carried(fail_at: U64) -> U64
+    first: &Token <- Token.construct(id: 0) from HEAP
+    until round >= 3 with round: U64 = 0, held: &Token = steal first
+        probe(round, fail_at)
+        next: &Token <- Token.construct(id: round + 1) from HEAP
+        drop held
+        continue with round: round + 1, held: steal next
+    then
+        drop held
+        return round
+
+### Passes the same token on each round, leaves with break, and fails in then when `fail_then`.
+### :param fail_at: The failing round.
+### :param fail_then: Whether then fails.
+### :returns: The rounds done.
+routine kept(fail_at: U64, fail_then: Bool) -> U64
+    first: &Token <- Token.construct(id: 10) from HEAP
+    until round >= 5 with round: U64 = 0, held: &Token = steal first
+        probe(round, fail_at)
+        if round == 2
+            break
+        continue with round: round + 1, held: steal held
+    then
+        if fail_then
+            probe(0, 0)
+        drop held
+        return round
+
+define Made = Token | ParseFailed
+
+### Why no token was made.
+record ParseFailed
+    at: U64
+
+### A token, or why not.
+### :param id: The token's number.
+### :returns: The token.
+routine make(id: U64) -> Made
+    return Token.construct(id: id)
+
+### Fails inside the arm that took the token out.
+### :param fail: Whether the arm fails.
+### :returns: The token's number.
+routine arm(fail: Bool) -> U64
+    when make(id: 20)
+        is Token as t =>
+            if fail
+                probe(0, 0)
+            n: U64 = t.id.peek()
+            drop t
+            return n
+        is ParseFailed => return 0
+
+### Runs every case.
+routine start() -> None
+    Console.show("ok: {try carried(fail_at: 9)}")
+    Console.show("fail: {try carried(fail_at: 1)}")
+    Console.show("kept ok: {try kept(fail_at: 9, fail_then: false)}")
+    Console.show("kept body: {try kept(fail_at: 1, fail_then: false)}")
+    Console.show("kept then: {try kept(fail_at: 9, fail_then: true)}")
+    Console.show("arm ok: {try arm(fail: false)}")
+    Console.show("arm fail: {try arm(fail: true)}")
+    return

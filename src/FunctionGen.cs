@@ -2651,9 +2651,11 @@ public sealed partial class FunctionGen
                 if (InferQuiet(d.Value) is { } dropped and not PtrType
                     && (!Tracked(dropped) && !Planned(call) || MakesTemp(call)))
                 {
+                    // A name holding an entity value (a carried value, an arm's payload) is handed into the slot.
                     string spill = $"$drop{_tmp++}";
+                    var contents = d.Value is ValueRef && Entities.Holds(dropped) ? new StealExpr(d.Value, d.Pos) : d.Value;
                     EmitStmt(new BindStmt(spill, new TypeRef("$dropped", [], d.Pos) { Known = new PtrType(dropped) },
-                        new ClaimExpr(d.Pos) { Contents = d.Value }, d.Pos));
+                        new ClaimExpr(d.Pos) { Contents = contents }, d.Pos));
                     _givingBack = null;
                     EmitStmt(new DropStmt(new ValueRef(spill, d.Pos), d.Pos));
                     if (endsTicket is not null) Mem(new MemoryRules.End(endsTicket, $"drop {endsTicket}", d.Pos));
@@ -8208,6 +8210,12 @@ public sealed partial class FunctionGen
             Define(name, new Val(op, type), l.Pos);
             if (MemOn && ManagedValue(type)) _memTracked.Add(name);
         }
+        // What a round holds through a carried value is the loop's until a drop, a continue or a return hands it on:
+        // the hold sits in the scope around the loop, so a failure in the condition, the body or then drops it, and
+        // a break keeps it for then.
+        foreach (var (name, type) in frame.Carried)
+            if (MemOn && ManagedValue(type) && type is not PtrType && GivenBackAtExit(type))
+                HoldUntilExit(name, l.Pos);
         frame.HeaderNames.UnionWith(_values.Keys);
         var headerValues = _values;
 
