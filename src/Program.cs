@@ -1223,8 +1223,9 @@ static partial class Cli
         made.Add(optimized);
         made.Add(asm);
         RunClang(target, ["-Wno-override-module", mode.OptLevel(), "-S", "-emit-llvm", .. sanitize, ll, "-o", optimized]);
-        var annotation = TraceTable.Annotate(File.ReadAllText(optimized), prior(), defineConstants);
-        File.WriteAllText(optimized, annotation.Ir);
+        string annotated = Path.ChangeExtension(ll, ".trace.ll");
+        var annotation = TraceTable.AnnotateFile(optimized, annotated, prior(), defineConstants);
+        File.Move(annotated, optimized, true);
         RunClang(target, ["-Wno-override-module", mode.OptLevel(), "-S", "-Xclang", "-disable-llvm-passes", "-g", optimized, "-o", asm]);
         File.WriteAllText(asm, TraceTable.Patch(File.ReadAllText(asm), target.Arch, annotation, tableSymbol, nextTable()));
         if (Environment.GetEnvironmentVariable("LAPILA_TRACE_KEEP") is { Length: > 0 } keep)
