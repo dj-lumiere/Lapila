@@ -4,9 +4,15 @@
 import Collections
 import Hosted
 
+define Made = Token | ParseFailed
+
 ### Counts things.
 entity Token
     id: U64
+
+### Why no token was made.
+record ParseFailed
+    at: U64
 
 ### A token.
 ### :param id: Its number.
@@ -57,12 +63,6 @@ routine kept(fail_at: U64, fail_then: Bool) -> U64
             probe(0, 0)
         drop held
         return round
-
-define Made = Token | ParseFailed
-
-### Why no token was made.
-record ParseFailed
-    at: U64
 
 ### A token, or why not.
 ### :param id: The token's number.
