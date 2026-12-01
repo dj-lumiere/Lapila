@@ -1,6 +1,7 @@
 # The idle thread on a board without an operating system: both threads of a ThreadManagerByRoundRobin sleep, and the
 # flow of run waits for them, so no thread is ready. The core waits for an interrupt (wfi) on the idle thread until the
-# timer wakes a sleeper. With nothing left to sleep or wait for, the timer is off.
+# timer wakes a sleeper. With nothing left to sleep or wait for, the timer is off. The nappers only count their naps,
+# and the first thread writes the counts once both are done, so a slow emulator that wakes both at once changes nothing.
 
 import Unhosted
 
@@ -12,6 +13,10 @@ global STACKS: &Items[U64, 8192]
 preset FIRST: U64 = 0
 ### The second thread's number.
 preset SECOND: U64 = 1
+### The naps the first napper finished.
+global NAPS_FIRST: &U64
+### The naps the second napper finished.
+global NAPS_SECOND: &U64
 
 ### The serial port of QEMU's virt machine.
 ### :returns: The port.
@@ -37,15 +42,16 @@ routine prepare_threads() -> None
         stack_size: 16kib, slice: Duration.from_milliseconds(1), interrupts: GIC))
     return
 
-### Sleeps twice, 100 ms for napper 0 and 150 ms for napper 1, printing after each. The wakes are 50 ms apart at least,
-### so one napper's line is out before the other wakes, on a slow emulator too.
+### Sleeps twice, 100 ms for napper 0 and 150 ms for napper 1, counting each nap it finishes.
 ### :param which: Its number.
 routine nap(which: @U64) -> None
     number: U64 = which.peek()
-    port: &Pl011 <- serial()
     for i in 0 til 2
         THREADS.sleep(Duration.from_milliseconds((100 + number * 50).to[S64]()))
-        port.write("napper {number}: nap {i} over\n")
+        if number == FIRST
+            NAPS_FIRST.load().add(1).poke_into(NAPS_FIRST)
+        else
+            NAPS_SECOND.load().add(1).poke_into(NAPS_SECOND)
     return
 
 ### Turns the managers on and puts the reporting routine in the Crash service's slot.
@@ -61,7 +67,11 @@ routine start() -> None
     THREADS.launch(entry: nap.to[Callable](), arg: FIRST)
     THREADS.launch(entry: nap.to[Callable](), arg: SECOND)
     THREADS.run()
-    idled: Bool = THREADS.idle_wakes() >= 4
+    # Each napper's second nap starts after its first ends, so the idle thread waits at least twice, also when the
+    # emulator wakes both nappers at once.
+    idled: Bool = THREADS.idle_wakes() >= 2
+    port.write("napper 0: {NAPS_FIRST.load()} naps over\n")
+    port.write("napper 1: {NAPS_SECOND.load()} naps over\n")
     port.write("idle woke: {idled}\n")
     psci_power_off()
     return

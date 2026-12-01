@@ -1,5 +1,3 @@
-napper 0: nap 0 over
-napper 1: nap 0 over
-napper 0: nap 1 over
-napper 1: nap 1 over
+napper 0: 2 naps over
+napper 1: 2 naps over
 idle woke: true
