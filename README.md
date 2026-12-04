@@ -71,8 +71,8 @@ way: each level is made of whole pieces of the level below.
 | **statement** | One step: a binding (`x: S64 = a + b`), a load (`p.peek()`), a store (`p.poke(v)`), a place borrowed with `<-` (`count: &S64 <- 0`), a call, a `return`.                              |
 | **routine**   | A body of statements: `if` / `else`, `for` / `until` / `loop` loops with carried values, and `when` to choose. Every value is bound once, and every path ends in a `return`. |
 | **module**    | A namespace for routines, types, and constants (`Hosted`). Its path comes from the file's location, and a `module` line overrides it.                                                 |
-| **solution**  | Modules gathered into one executable. Its `config.toml` describes it.                                                                                                                      |
-| **library**   | A package a solution uses as it is and doesn't change: an object file, a static library, or an archive.                                                                                    |
+| **project**   | Modules gathered into one executable. Its `config.toml` describes it.                                                                                                                      |
+| **library**   | A package a project uses as it is and doesn't change: an object file, a static library, or an archive.                                                                                    |
 
 **Operators are routine calls.** `a + b` is `a.add(b)`, `a +% b` is `a.add_wrap(b)`, and `a >> 1` is `a.shr(1)`
 (arithmetic on a signed value, logical on an unsigned one): a type takes an operator by declaring the routine, and an
@@ -143,8 +143,8 @@ starting points.
 ## Command line
 
 ```
-lapila new   [<folder>]                      Start a solution: config.toml, main.lpa, .gitignore, .vscode/
-lapila build                                 Build the solution its config.toml describes (here or above)
+lapila new   [<folder>]                      Start a project: config.toml, main.lpa, .gitignore, .vscode/
+lapila build                                 Build the project its config.toml describes (here or above)
 lapila run                                   Build it and run it
 lapila build <file.lpa>...                    Build an executable from these files
 lapila run <file.lpa>... [-- <argument>...]  Build and run these files
@@ -163,10 +163,10 @@ lapila help | version
 debugger stops on Lapila lines and shows routine parameters, bindings, and loop-carried values by name.
 From a checkout, run it as `dotnet run -- <command>`. `<target>` (for `test` and `check`) is `--target
 <arch-os-abi>` (default: this machine), `--cpu <name>`, and `--feature <name>[,...]`. `build` and `run` take no flags.
-With files, all of them form one solution, and one file with a `config.toml` in its own folder takes that file's
+With files, all of them form one project, and one file with a `config.toml` in its own folder takes that file's
 settings. Without files, `build` and `run` read the nearest `config.toml`, which names the package and sets the
 target, mode, sources, module folders, and link options (see
-[Modules → The solution manifest](https://lapila.lumi-dev.xyz/Modules/#the-solution-manifest)):
+[The Builder and the Project → `config.toml`](https://lapila.lumi-dev.xyz/docs/23-builder-and-project/#configtoml)):
 
 ```toml
 [package]
@@ -183,7 +183,7 @@ sources = ["src"]
   modules under it). `System` and every module under it are always seen. A standard library module is its
   folder under `Standard/`, written without a prefix (`import Collections`), and another library's starts with its
   name (`import Ingrid/Decimal`). Two modules may declare the same name, and symbols follow the Itanium C++ mangling.
-- **Solutions:** described by a `config.toml`, or every file on the command line, and the stdlib is built in with it.
+- **Projects:** described by a `config.toml`, or every file on the command line, and the stdlib is built in with it.
   The entry is `routine start()`, or the entry file's top-level lines (script mode). On a target without an operating
   system, `when_power_on()` runs first and readies the core with `prepare_core()`.
 - **Memory managers:** any type that obeys `MemoryManageable` (and `PageManageable` for pages) is one, and

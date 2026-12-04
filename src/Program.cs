@@ -9,10 +9,10 @@ static partial class Cli
 {
     private const string Usage = """
         usage:
-          lapila new   [<folder>]      start a solution: config.toml, main.lpa, .gitignore, VS Code files
+          lapila new   [<folder>]      start a project: config.toml, main.lpa, .gitignore, VS Code files
           lapila check [<target>] [<trace>] [<file.lpa>...]   type-check the files' routines and all they reach, or with no file every non-generic routine of the stdlib
           lapila check <folder>...      print the style warnings of every .lpa file in the folders (see the warnings below)
-          lapila build                 build the solution its config.toml describes (here or above)
+          lapila build                 build the project its config.toml describes (here or above)
           lapila build <file.lpa>...    build the files: one file with a config.toml in its own folder takes that
                                         config.toml's settings, others build for this machine in debug
           lapila run                   build it and run it

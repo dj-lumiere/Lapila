@@ -16,7 +16,7 @@ namespace Lapila;
 /// executable = "src/main.lpa"          # the entry file (it has start), the output build/main. Without it the build
 ///                                     # is a library linked into another program: the `sources` files as LLVM IR,
 ///                                     # build/<package name>.ll, every routine keeping a frame record
-/// module-paths = ["../shared"]        # folders whose modules join this solution
+/// module-paths = ["../shared"]        # folders whose modules join this project
 /// sources = ["../lib/hash.lpa"]        # files (or directories of them) built in whatever the entry imports
 /// mode = "release"                    # "debug" (-O0, the default), "release" (-O2), "release-time" (-O3),
 ///                                     # or "release-space" (-Os). Every mode has debug information.
@@ -239,10 +239,10 @@ public sealed record Manifest(
                 $"[target] executable: {entryName} is not a Lapila source (Lapila sources end in .lpa)");
 
         var roots = new List<string> { dir };
-        // `module-paths` lists folders whose modules join the solution, found by import like the manifest's own folder.
+        // `module-paths` lists folders whose modules join the project, found by import like the manifest's own folder.
         if (target.ContainsKey("library"))
             throw new ManifestError(Li.ManifestRenamed, path, "[target] library is named module-paths: module-paths = [\"../shared\"] lists the " +
-                "folders whose modules join the solution");
+                "folders whose modules join the project");
         foreach (var lib in Strs(target, "module-paths", path) ?? [])
         {
             string full = Resolve(lib);
