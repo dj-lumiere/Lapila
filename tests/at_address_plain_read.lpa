@@ -1,0 +1,6 @@
+# A plain peek of memory at an address is a build error: an optimizer may read it once, so it is read with peek_volatile.
+routine start() -> None
+    room: &U32 <- 0
+    v: @U32 <- 1 at room.getview().to[Addr]()
+    n: U32 = v.peek()
+    return

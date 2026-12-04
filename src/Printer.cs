@@ -91,6 +91,19 @@ public sealed class Printer
     {
         switch (s)
         {
+            case BindStmt { Type.Inferred: true, Value: WhenExpr w } b:
+                Line(s, indent, $"{Name(b.Name)} = when{(w.When.Value is null ? "" : " " + Expr(w.When.Value))}");
+                Arms(w.When, indent + 1, asValue: true);
+                break;
+            case BindStmt { Type.Inferred: true } b:
+                Line(s, indent, $"{Name(b.Name)} {(b.Borrows ? "<-" : "=")} {Expr(b.Value)}");
+                break;
+            case BindStmt { Value: AtAddressExpr { Value: null } placed } b:
+                Line(s, indent, $"{Name(b.Name)}: {Type(b.Type)} {Expr(placed)}");
+                break;
+            case BindStmt { Value: AtAddressExpr placed } b:
+                Line(s, indent, $"{Name(b.Name)}: {Type(b.Type)} <- {Expr(placed)}");
+                break;
             case BindStmt { Value: ClaimExpr claim } b:
                 Line(s, indent, $"{Name(b.Name)}: {Type(b.Type)}{(claim.Contents is null ? "" : " <- " + Expr(claim.Contents))}");
                 break;
@@ -373,6 +386,8 @@ public sealed class Printer
             }
             case AtExpr at:
                 return $"{Expr(at.Value)} from {Expr(at.Manager, 9)}";
+            case AtAddressExpr placed:
+                return placed.Value is null ? $"at {Expr(placed.Address)}" : $"{Expr(placed.Value)} at {Expr(placed.Address)}";
             case WorkExpr w:
                 return $"{Expr(w.Routine)}.to[Work]({Args(w.Args, w.ArgNames)})";
             case WhenExpr:

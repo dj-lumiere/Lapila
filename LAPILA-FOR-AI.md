@@ -190,6 +190,12 @@ routine start() -> None
   it (`routine PointedCell[T].peek`). An annotation is a `@name` line of its own
   above the declaration, one per line: `@target(os: "windows")`, then `@external("c")`, then `@noreturn`. `@T` is
   also the pointer type: an annotation only starts a line (or sits inside a `Callable` type, below).
+- A binding may leave its type out when the value gives one: `p = Point(x: 1, y: 2)`, `n = q.x.to[U64]()` take the
+  value's type, `total <- q.y` borrows a STACK `&T` for it, and `<-` of a call that hands over something given back
+  (`it <- xs.emitter()`, `t <- COROUTINES.get_pausing_fiber[S64]()`, an access, a `&T` from `.construct(manager)`) binds
+  that thing itself. Only from the value, never from a later use. A bare literal (number, text, array, record literal,
+  or arithmetic of literals), a `when`, a leading `.` and any binding in a `pausable` routine write the type
+  (`LP-S1469`). `x = v` on a name bound already is the bound-twice error, and `x <- v` on one is a store into its place.
 - `=` only binds. Memory is read and written with methods: `v: S64 = p.peek()`, `p.poke(v)`,
   `f: T = p.field.peek()`, `p.field.poke(v)`, `e: T = p.stride(i).peek()`, `p.stride(i).poke(v)`. Places
   (`p.field`, `p.stride(i)`) are addresses. An `Addr` has no `peek` or `poke`: convert it to say what's there, `a.to[@U32]().peek()`. Registers:
@@ -659,7 +665,15 @@ routine start() -> None
   - A number becomes an address as an `Addr`: a hex literal goes where an `Addr` is expected (`base: Addr = 0x30010000`, an `Addr`
     parameter, a global's first value, an `Addr` preset), a computed one is `inttoptr[U64, Addr](n)`, and an address moves with
     `+%` and a `ByteSize`. A view comes from an `Addr` with `.to[@T]()` (a crash on zero) or `.to[@T?]()` (None for zero).
-    `inttoptr` with a `@T`, `@T?` or `Callable` target is a build error. A literal wider than the target's addresses is one too,
+    `inttoptr` with a `@T`, `@T?` or `Callable` target is a build error.
+  - **Memory at a fixed address: `at`.** `regs: @Uart <- Uart(...) at UART0` writes the value there with `poke_volatile`
+    and binds a view, `regs: @Uart at UART0` binds the view and writes nothing, and a span takes its count from the
+    literal written there (`fb: @[U32] <- [0] * n at FRAME`, or view a fixed count with `@Items[U32, 16] at ...`). The
+    address is an `Addr` (a hex literal works). No manager lends it, nothing gives it back, and no entity goes there
+    (records of numbers and addresses do). The view, its fields, `stride`, `getslot`, `getslice` and the names bound to
+    them take only `peek_volatile` / `poke_volatile` (and `count`, `to[Addr]`): a plain `peek`/`poke`/`+=`/index, handing
+    the view to a routine, returning it or putting it in a value is `LP-S1470` (hand the `Addr` over and view it there with
+    `at`). `x <- v at a` without a type is `LP-S1470` too. A view from `addr.to[@T]()` isn't held to this. A literal wider than the target's addresses is one too,
     and so is an address literal in another base (`4096`, `0b1000`: the error gives the `0x` spelling).
   - A number made from an address (`ptrtoint`) is a number, and the check doesn't follow it, the same as an `Addr`
     passed on to another routine. The build doesn't check an address made from a number: what it
@@ -3198,6 +3212,8 @@ S1100 memory and access, S1120 work, S1130 failures, S1150 control flow, S1180 e
 - `LP-S1466`: A retrieve() of work on this thread's CoroutineManager inside a pausable routine.
 - `LP-S1467`: What a pauseuntil waits for whose type the builder can't tell, or that doesn't obey Eventual.
 - `LP-S1468`: A compound assignment (x += v) on an address or on a value, which it can't change.
+- `LP-S1469`: A binding without a type whose value doesn't give one: a bare literal, or a value whose type the builder can't tell.
+- `LP-S1470`: Memory at a fixed address (x: @T <- v at address) written wrongly, or read or written without peek_volatile / poke_volatile.
 
 ### Warnings (`LP-W`)
 

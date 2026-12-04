@@ -1,0 +1,27 @@
+# Threads, work and results bound without a type: the ticket, the Work and the result take theirs from the calls.
+
+import Fiber
+import Hosted
+
+pausable routine doubled_later(n: S64) -> S64
+    pauseuntil COROUTINES.next_turn()
+    return n * 2
+
+pausable routine add_up(start: S64) -> S64
+    label: @[Byte] = "total"
+    total: &S64 <- start
+    first: S64 = pauseuntil doubled_later(n: 3) carrying (label, total)
+    total <- total.load() + first
+    Console.show("{label} after the first pause: {total.load()}")
+    second: S64 = pauseuntil doubled_later(n: 10) carrying (label, total)
+    total <- total.load() + second
+    Console.show("{label} after the second pause: {total.load()}, start was {start}")
+    return total.load()
+
+routine start() -> None
+    t <- COROUTINES.get_pausing_fiber[S64]()
+    work = add_up.to[Work](start: 100)
+    t.put_work(work)
+    result = t.retrieve()
+    Console.show("result {result}")
+    return

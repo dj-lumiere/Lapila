@@ -1292,6 +1292,10 @@ public static partial class LanguageServer
                     Expr(at.Value);
                     Expr(at.Manager);
                     break;
+                case AtAddressExpr placed:
+                    if (placed.Value is not null) Expr(placed.Value);
+                    Expr(placed.Address);
+                    break;
             }
         }
 

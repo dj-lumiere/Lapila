@@ -1,0 +1,10 @@
+# A view of memory at an address handed to a routine is a build error: the routine would read it with peek.
+routine set(p: @U32) -> None
+    p.poke_volatile(1)
+    return
+
+routine start() -> None
+    room: &U32 <- 0
+    v: @U32 at room.getview().to[Addr]()
+    set(v)
+    return

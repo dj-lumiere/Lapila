@@ -284,6 +284,9 @@ public static class Pausable
 
         private void Note(string name, TypeRef type, BindStmt? bind)
         {
+            if (type.Inferred)
+                throw new CompileError(Li.BindingTypeUnknown, bind?.Pos ?? type.Pos,
+                    $"a pausable routine keeps its values in its frame, so a binding there writes its type: {name}: T {(bind is { Borrows: true } ? "<-" : "=")} ...");
             // The same name bound twice (in two bodies) can't be one field: the first binding is the one a field takes.
             if (_locals.ContainsKey(name)) _hidden.Add(name);
             else _locals[name] = (type, bind);
@@ -1268,6 +1271,7 @@ public static class Pausable
                 case ArrayLit a: return a with { Elements = a.Elements.Select(RewriteExpr).ToList(), Repeat = a.Repeat is null ? null : RewriteExpr(a.Repeat) };
                 case WorkExpr w: return w with { Args = w.Args.Select(RewriteExpr).ToList() };
                 case AtExpr at: return at with { Value = RewriteExpr(at.Value), Manager = RewriteExpr(at.Manager) };
+                case AtAddressExpr placed: return placed with { Value = placed.Value is null ? null : RewriteExpr(placed.Value), Address = RewriteExpr(placed.Address) };
                 case TempSlotExpr t: return t with { Value = RewriteExpr(t.Value) };
                 case TypedLit t: return t with { Literal = RewriteExpr(t.Literal) };
                 default: return e;

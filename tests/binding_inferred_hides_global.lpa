@@ -1,0 +1,6 @@
+# A binding without a type named like a lower-case global is a build error: it would hide the global.
+global total: &S64 <- 0
+
+routine start() -> None
+    total <- 5
+    return

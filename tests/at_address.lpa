@@ -1,0 +1,21 @@
+# Memory at an address: a value written there with poke_volatile, a record's field, spans filled from [x] * n and [a, b] * n, and a view with nothing written.
+import Hosted
+
+record Pair
+    low: U32
+    high: U32
+
+routine start() -> None
+    room: &Items[U32, 10] <- [0] * 10
+    base: Addr = room.getview().to[@U32]().to[Addr]()
+    one: @U32 <- 7 at base
+    one.poke_volatile(one.peek_volatile() + 1)
+    pair: @Pair <- Pair(low: 1, high: 2) at base +% 8b
+    pair.high.poke_volatile(40)
+    span: @[U32] <- [3] * 2 at base +% 16b
+    alt: @[U32] <- [5, 6] * 2 at base +% 24b
+    seen: @[U32] <- [9] at base
+    whole: @Items[U32, 10] at base
+    Console.show("{one.peek_volatile()} {pair.low.peek_volatile()} {pair.high.peek_volatile()} {span.count()} {span.getslot(1).peek_volatile()}")
+    Console.show("{room.getitem(0)} {room.getitem(1)} {room.getitem(2)} {room.getitem(3)} {room.getitem(4)} {room.getitem(5)} {room.getitem(6)} {room.getitem(7)} {room.getitem(8)} {room.getitem(9)}")
+    return

@@ -153,6 +153,10 @@ public static class ChainLint
                 Expr(at.Value, warnings);
                 Expr(at.Manager, warnings);
                 break;
+            case AtAddressExpr placed:
+                if (placed.Value is not null) Expr(placed.Value, warnings);
+                Expr(placed.Address, warnings);
+                break;
         }
     }
 

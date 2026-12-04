@@ -1,0 +1,29 @@
+# A binding without a type takes it from its value: = a value, <- a place of it, or the ticket or emitter a call hands over.
+import Hosted
+import Collections
+
+record Point
+    x: S64
+    y: S64
+
+### The point one step right.
+### :param p: The point.
+### :returns: The moved point.
+routine right(p: Point) -> Point
+    return (x: p.x + 1, y: p.y)
+
+routine start() -> None
+    p = Point(x: 1, y: 2)
+    q = right(p)
+    n = q.x.to[U64]()
+    total <- q.y
+    total += 40
+    xs <- List[Point].construct(HEAP)
+    xs.add_last(p)
+    xs.add_last(q)
+    sum: &S64 <- 0
+    it <- xs.emitter()
+    for e in it
+        sum += e.x
+    Console.show("{p.x} {q.x} {n} {total.load()} {sum.load()}")
+    return

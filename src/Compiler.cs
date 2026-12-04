@@ -146,7 +146,9 @@ public sealed partial class Compiler
         HeapCheck = heapCheck;
         RaceCheck = raceCheck;
         var targetForms = new Dictionary<string, RoutineDecl>();
-        var given = Pausable.Lower(decls.ToList(), out _shownPausables);
+        var all = decls.ToList();
+        if (Bodies.HiddenGlobals(all) is [var hidden, ..]) throw hidden;
+        var given = Pausable.Lower(all, out _shownPausables);
         foreach (var d in Derive.Routines(given).Concat(Dispatch.Declarations(given)).Concat(Properties.Declarations(given)))
         {
             // A type's construct and destruct count on every target, even where only another target keeps them.

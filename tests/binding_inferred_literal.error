@@ -1,0 +1,1 @@
+a literal takes its type from where it goes, and 'count' has no written type to give it: write it, count: U64 = 0

@@ -1,0 +1,1 @@
+'total' is a global, and 'total <- ...' without a type would bind a new name that hides it

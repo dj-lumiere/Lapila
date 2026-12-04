@@ -47,6 +47,12 @@ public sealed record TypeRef(string Name, List<TypeArg> Args, Pos Pos)
         : (Path is null ? "" : Path + "/") + (Args.Count == 0 ? Name : $"{Name}[{string.Join(", ", Args)}]");
     public static TypeRef Simple(string name, Pos pos) => new(name, [], pos);
 
+    /// A binding written without a type (`p = Point(x: 1, y: 2)`, `it <- points.emitter()`): the builder takes the type
+    /// from the value, when it builds the line.
+    public bool Inferred { get; init; }
+
+    public static TypeRef Infer(Pos pos) => new("$infer", [], pos) { Inferred = true };
+
     /// The name of a variant written inline, `A | B`: its arguments are the branches as written.
     public const string UnionName = "|";
 }
@@ -705,6 +711,11 @@ public sealed record PauseExpr(Expr Target, List<ValueRef> Carrying, Pos Pos) : 
 /// taken from the manager, which `drop` gives back. A repeat count here may be known only while running.
 public sealed record AtExpr(Expr Value, Expr Manager, Pos Pos) : Expr(Pos);
 
+/// `x: @T <- value at address` (or `x: @T at address` with no value): memory at a fixed address, outside every manager,
+/// such as a device's registers. The name is a view of it, read and written only with peek_volatile / poke_volatile.
+/// Nothing gives it back.
+public sealed record AtAddressExpr(Expr? Value, Expr Address, Pos Pos) : Expr(Pos);
+
 /// An entity value that a routine taking `me: @Me` is called on (`Counter.at(n).get()`): the builder puts it in a slot
 /// of its own, which ends when the statement does (a condition's when the condition has been read).
 public sealed record TempSlotExpr(Expr Value, Pos Pos) : Expr(Pos);
@@ -712,6 +723,22 @@ public sealed record TempSlotExpr(Expr Value, Pos Pos) : Expr(Pos);
 /// The statements of a body and of every body inside it, outermost first, in source order.
 public static class Bodies
 {
+    /// `total <- value` where `total` is a global spelled in lower case: the parser, which sees one file, read it as a
+    /// binding without a type, which would hide the global. A build error asks for one of the two.
+    public static List<CompileError> HiddenGlobals(List<Decl> decls)
+    {
+        var errors = new List<CompileError>();
+        var globals = decls.OfType<PresetDecl>().Where(p => p.IsGlobal).Select(p => p.Name).ToHashSet();
+        if (globals.Count == 0) return errors;
+        foreach (var routine in decls.OfType<RoutineDecl>())
+            foreach (var s in (routine.Blocks ?? []).SelectMany(b => All(b.Stmts)))
+                if (s is BindStmt { Type.Inferred: true, Borrows: true } b && globals.Contains(b.Name))
+                    errors.Add(new CompileError(Li.BindingTypeUnknown, b.Pos,
+                        $"'{b.Name}' is a global, and '{b.Name} <- ...' without a type would bind a new name that hides it: write into the global with "
+                        + $"{b.Name}.store(v), or name the new place for what it is"));
+        return errors;
+    }
+
     public static IEnumerable<Stmt> All(IEnumerable<Stmt> body)
     {
         foreach (var s in body)

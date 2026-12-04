@@ -337,7 +337,7 @@ public sealed partial class FunctionGen
             {
                 switch (s)
                 {
-                    case BindStmt bind when bind.Name == name && bind.Type.Known is null:
+                    case BindStmt bind when bind.Name == name && bind.Type.Known is null && !bind.Type.Inferred:
                         return bind.Type;
                     case LoopStmt l when l.With.FirstOrDefault(c => c.Name == name) is { } carried:
                         return carried.Type;
@@ -2265,6 +2265,7 @@ public sealed partial class FunctionGen
     private void EmitStmt(Stmt s)
     {
         s = WithPropertyReads(s);
+        if (s is BindStmt { Type.Inferred: true } guessed) s = guessed with { Type = InferredBindingType(guessed) };
         int mark = _statementTemps.Count;
         int outerMark = _statementMark;
         _statementMark = mark;
@@ -2284,6 +2285,55 @@ public sealed partial class FunctionGen
         catch (CompileError e) when (s.Source is { } source && !e.FromSource) { throw FromSource(e, source); }
         finally { _statementMark = outerMark; }
     }
+
+    /// The type of a binding written without one, from its value: `x = v` takes v's type, and `x <- v` the place of it
+    /// (`&T`), or v's own type when v is already something the name gives back (a place, an access, a thread).
+    private TypeRef InferredBindingType(BindStmt b)
+    {
+        if (b.Value is AtAddressExpr)
+            throw Err(Li.AtAddress, b.Pos, $"memory at an address is seen through a view whose type is written: {b.Name}: @T <- value at address");
+        var value = b.Value is AtExpr at ? at.Value : b.Value;
+        // `count = 2` again: the name is bound already, which says more than the literal's missing type.
+        if (_values.ContainsKey(b.Name) && !b.Borrows)
+            throw Err(Li.NameBoundTwice, b.Pos, $"'{b.Name}' is bound already where this line is: a name is bound once, so give this value its own name"
+                + (_stackPlaces.ContainsKey(b.Name) ? $", or change the place with {b.Name} <- value" : ""));
+        if (value is WhenExpr)
+            throw Err(Li.BindingTypeUnknown, value.Pos, $"a when gives each arm's value to the binding, and the binding says the type: {b.Name}: T = when ...");
+        if (LiteralOnly(value))
+            throw Err(Li.BindingTypeUnknown, value.Pos, $"a literal takes its type from where it goes, and '{b.Name}' has no written type to give it: "
+                + $"write it, {b.Name}: {(b.Borrows ? "&" : "")}{(value is StrLit ? "Items[Byte, _]" : value is ArrayLit ? "Items[S64, _]" : value is FloatLit ? "B64" : value is RecordLit ? "Point" : "U64")} "
+                + (b.Borrows ? "<- " : "= ") + new Printer().Expr(b.Value, 0));
+        if (InferQuiet(value) is not { } t || t is VoidType)
+            throw Err(Li.BindingTypeUnknown, value.Pos, $"the builder can't tell the type of the value '{b.Name}' takes: write it, {b.Name}: T "
+                + (b.Borrows ? "<- " : "= ") + "...");
+        if (!b.Borrows) return SpelledType(t, b.Pos) with { Inferred = true };
+        if (t is PtrType || IsBorrowedType(t) || t is RecordType { Decl.Name: "BorrowedCell" or "BorrowedSlice" })
+            return SpelledType(t, b.Pos) with { Inferred = true, Known = null };
+        return new TypeRef("BorrowedCell", [new TypeArgType(SpelledType(t, b.Pos))], b.Pos) { Path = Compiler.SystemModule, Amp = true, Inferred = true };
+    }
+
+    /// A value made of literals alone (`0`, `-1.5`, `"text"`, `[1, 2]`, `(x: 1, y: 2)`, `1 + 2`), which takes its type
+    /// from where it goes.
+    private static bool LiteralOnly(Expr e) => e switch
+    {
+        IntLit or FloatLit or StrLit or ArrayLit or RecordLit { Type: null } => true,
+        UnaryExpr u => LiteralOnly(u.Operand),
+        BinaryExpr bin => LiteralOnly(bin.Left) && LiteralOnly(bin.Right),
+        _ => false,
+    };
+
+    /// `t` written as a type: the same name and arguments as the source would write, each part carrying the type the
+    /// builder already knows.
+    private static TypeRef SpelledType(DType t, Pos pos) => t switch
+    {
+        RecordType r => new TypeRef(r.Decl.Name, r.Args.Select(a => (TypeArg)new TypeArgType(SpelledType(a, pos))).ToList(), pos)
+        {
+            Known = t, Amp = r.Decl.Name is "BorrowedCell" or "BorrowedSlice",
+            Path = r.Decl.Name is "BorrowedCell" or "BorrowedSlice" ? Compiler.SystemModule : null,
+        },
+        PtrType { Pointee: { } inner } => new TypeRef("PointedCell", [new TypeArgType(SpelledType(inner, pos))], pos) { Known = t },
+        _ => new TypeRef(t.Name, [], pos) { Known = t },
+    };
 
     /// Where the temporary slots of the statement being emitted start in _statementTemps.
     private int _statementMark;
@@ -2312,8 +2362,12 @@ public sealed partial class FunctionGen
             _emitterWalks[madeBind.Name] = ResolveRoot(walked);
             _emitterWalkFields[madeBind.Name] = (FieldOf(emitterCall.Receiver), emitterCall.Receiver);
         }
+        CheckAtViews(s);
         switch (s)
         {
+            case BindStmt { Value: AtAddressExpr placed } atBind:
+                EmitAtAddress(atBind, placed);
+                break;
             case BindStmt { Borrows: true } borrow:
             {
                 if (borrow.Late) _lateTypes[borrow.Name] = borrow.Type;

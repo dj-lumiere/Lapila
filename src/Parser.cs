@@ -1955,6 +1955,15 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
                 throw Error(Li.StatementSyntax, "a tuple's items take their types from the tuple: write a, b = ... without types");
             if (lateinit && Is(TokenKind.LeftArrow))
                 throw Error(Li.PresetGlobalSyntax, $"lateinit declares a place with no value, filled later: lateinit {name}: {type}");
+            // `regs: @Uart at 0x0900_0000`: a view of the memory at that address, with nothing written there.
+            if (!lateinit && Cur is { Kind: TokenKind.Ident, Text: "at", Escaped: false })
+            {
+                var atPos = Next().Pos;
+                var address = ParseExpr();
+                ExpectLineEnd();
+                _values!.Add(name);
+                return new BindStmt(name, type, new AtAddressExpr(null, address, atPos), pos) { Borrows = true };
+            }
             if (Accept(TokenKind.LeftArrow))
             {
                 // `x: &T <- value [from manager]`: a place borrowed from the manager (STACK when none is named), with
@@ -1982,6 +1991,28 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
             _values!.Add(name);
             FillLiteralCount(type, value);
             return new BindStmt(name, type, value, pos);
+        }
+        // `p = Point(x: 1, y: 2)` and `it <- points.emitter()`: a binding whose type comes from its value. A `<-` to a name
+        // bound already is a store into that place.
+        if (!lateinit && Cur.Kind == TokenKind.Ident && !ReservedNames.Values.Contains(Cur.Text)
+            && (PeekTok(1).Kind == TokenKind.Eq
+                || PeekTok(1).Kind == TokenKind.LeftArrow && _values is not null && !_values.Contains(Cur.Text) && !IsUpperName(Cur.Text)))
+        {
+            string name = ValueName("a value name").Text;
+            if (Accept(TokenKind.LeftArrow))
+            {
+                var borrowed = AtManager(ParseExpr());
+                ExpectLineEnd();
+                _values!.Add(name);
+                return new BindStmt(name, TypeRef.Infer(pos), borrowed, pos) { Borrows = true };
+            }
+            Next();
+            var value = ParseValue(col);
+            if (value is AtExpr at)
+                throw new CompileError(Li.PresetGlobalSyntax, at.Pos, $"a place from a manager is borrowed with '<-': {name} <- ... from manager");
+            if (value is not WhenExpr) ExpectLineEnd();
+            _values?.Add(name);
+            return new BindStmt(name, TypeRef.Infer(pos), value, pos);
         }
         if (Cur.Kind == TokenKind.Ident && PeekTok(1).Kind == TokenKind.Comma)
         {
@@ -2036,6 +2067,9 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
         ExpectLineEnd();
         return new ExprStmt(lhs, pos);
     }
+
+    /// A name in UPPER_SNAKE case, the spelling of presets and globals: `TOTAL <- v` writes a global.
+    private static bool IsUpperName(string name) => name.Any(char.IsAsciiLetter) && !name.Any(char.IsAsciiLetterLower);
 
     /// The operators that may stand in front of `=` to change a place by its own value: `x += 1`.
     private static readonly HashSet<string> CompoundOperators =
@@ -3012,6 +3046,11 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
     /// literal itself.
     private Expr AtManager(Expr literal)
     {
+        if (!_inAsm && Cur is { Kind: TokenKind.Ident, Text: "at", Escaped: false })
+        {
+            var atPos = Next().Pos;
+            return new AtAddressExpr(literal, ParseExpr(), atPos);
+        }
         if (_inAsm || Cur is not { Kind: TokenKind.Ident, Text: "from", Escaped: false }) return literal;
         var pos = Next().Pos;
         return new AtExpr(literal, ParsePostfix(), pos);

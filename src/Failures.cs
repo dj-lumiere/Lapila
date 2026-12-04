@@ -711,7 +711,7 @@ internal static class ExprTree
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Expr keeps the public properties of every expression record.")]
-    private static IEnumerable<Expr> Children(Expr e)
+    internal static IEnumerable<Expr> Children(Expr e)
     {
         // A `when` written as a value holds its subject and its arms' lines.
         if (e is WhenExpr we)

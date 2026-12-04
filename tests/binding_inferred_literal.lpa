@@ -1,0 +1,4 @@
+# A binding without a type whose value is a bare literal is a build error: the literal has nowhere to take its type from.
+routine start() -> None
+    count = 0
+    return

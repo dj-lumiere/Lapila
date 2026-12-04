@@ -1,0 +1,5 @@
+# A span at an address with nothing written has no count: a build error that shows both ways to give one.
+routine start() -> None
+    room: &U32 <- 0
+    v: @[U32] at room.getview().to[Addr]()
+    return
