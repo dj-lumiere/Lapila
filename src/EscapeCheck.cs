@@ -86,6 +86,10 @@ public sealed class EscapeCheck
         /// a callee that writes through that parameter writes there.
         public Dictionary<int, (string Origin, string Copy)>? ReadOnly { get; init; }
 
+        /// The arguments that view memory at a fixed address (made with `at`), each with the name it comes from: a callee
+        /// that reads or writes that parameter with a plain peek or poke may have it left out by the optimizer.
+        public Dictionary<int, string>? AtAddress { get; init; }
+
         /// The arguments that are channels, each as written and with its type's name: a channel hands what it keeps
         /// to another thread or fiber, so keeping a view of this routine's memory there is an error even when the
         /// channel is this routine's own.
@@ -110,6 +114,10 @@ public sealed class EscapeCheck
     /// A returned value.
     public sealed record ReturnFact(HashSet<Atom> Value, Pos Pos);
 
+    /// A read or a write through an address by one of the memory routines (`peek`, `poke_volatile`, `setitem`, ...):
+    /// whether it writes, and whether it is a plain one, which an optimizer may merge or leave out.
+    public sealed record AccessFact(HashSet<Atom> Place, bool Write, bool Plain, Pos Pos, string Text);
+
     /// What one routine instance does, as FunctionGen recorded it.
     public sealed class RoutineFacts(Instance inst, bool reports)
     {
@@ -121,6 +129,7 @@ public sealed class EscapeCheck
         public List<CallFact> Calls { get; } = [];
         public List<StoreFact> Stores { get; } = [];
         public List<ReturnFact> Returns { get; } = [];
+        public List<AccessFact> Accesses { get; } = [];
 
         /// The globals some path of the routine changes and returns without putting back (MemoryRules.GlobalStore).
         public HashSet<string> LeftChanged { get; set; } = [];
@@ -153,6 +162,14 @@ public sealed class EscapeCheck
         public HashSet<int> Writes { get; } = [];
         public Dictionary<string, Why> WritesGlobals { get; } = [];
 
+        /// The parameters it writes through in any way (the library's writes, volatile and unbroken ones included),
+        /// with the first place: what read-only memory handed in would be written by.
+        public Dictionary<int, Why> Changes { get; } = [];
+
+        /// The parameters it reads or writes through with a plain read or write (peek, poke, getitem, ...), with the
+        /// first place: what memory at a fixed address handed in may have left out.
+        public Dictionary<int, Why> PlainUses { get; } = [];
+
         /// The first call it makes (itself or through the routines it calls) that uses the pool, which belongs to one thread.
         public Why? UsesPool { get; set; }
 
@@ -172,6 +189,7 @@ public sealed class EscapeCheck
         public Dictionary<(int Param, int Level), Why> StoresOutShared { get; } = [];
 
         public int Size => Returns.Count + StoresOut.Count + StoresInto.Count + Invokes.Count + Writes.Count + WritesGlobals.Count + (UsesPool is null ? 0 : 1) + (CallsUnknown is null ? 0 : 1)
+            + Changes.Count + PlainUses.Count
             + ReturnsThreadLocal.Count + ThreadLocalInto.Count + StoresOutShared.Count;
     }
 
@@ -200,6 +218,7 @@ public sealed class EscapeCheck
         facts.Calls.AddRange(kept.Calls);
         facts.Stores.AddRange(kept.Stores);
         facts.Returns.AddRange(kept.Returns);
+        facts.Accesses.AddRange(kept.Accesses);
         facts.Reshapes.UnionWith(kept.Reshapes);
         lock (_facts) _facts[inst.Symbol] = facts;
     }
@@ -269,6 +288,10 @@ public sealed class EscapeCheck
         foreach (var (k, v) in b.Invokes) merged.Invokes.TryAdd(k, v);
         merged.Writes.UnionWith(a.Writes);
         merged.Writes.UnionWith(b.Writes);
+        foreach (var (k, v) in a.Changes) merged.Changes[k] = v;
+        foreach (var (k, v) in b.Changes) merged.Changes.TryAdd(k, v);
+        foreach (var (k, v) in a.PlainUses) merged.PlainUses[k] = v;
+        foreach (var (k, v) in b.PlainUses) merged.PlainUses.TryAdd(k, v);
         foreach (var (k, v) in a.WritesGlobals) merged.WritesGlobals[k] = v;
         foreach (var (k, v) in b.WritesGlobals) merged.WritesGlobals.TryAdd(k, v);
         merged.UsesPool = a.UsesPool ?? b.UsesPool;
@@ -517,10 +540,19 @@ public sealed class EscapeCheck
             }
             bool library = facts.Inst.Decl.IsLibrary;
             if (library) found.Writes.UnionWith(facts.Reshapes);
+            foreach (var a in facts.Accesses)
+                foreach (var p in Lands(a.Place).OfType<ParamAtom>().Where(p => p.Level == 0))
+                {
+                    var why = new Why(a.Pos, Routine, a.Text);
+                    if (a.Write) found.Changes.TryAdd(p.Index, why);
+                    if (a.Plain) found.PlainUses.TryAdd(p.Index, why);
+                }
             foreach (var s in facts.Stores)
             {
                 var place = Lands(s.Place);
                 var value = Resolve(s.Value);
+                foreach (var p in place.OfType<ParamAtom>().Where(p => p.Level == 0))
+                    found.Changes.TryAdd(p.Index, new Why(s.Pos, Routine, s.Text));
                 if (!library && !s.Unshared)
                     foreach (var target in place)
                         switch (target)
@@ -662,16 +694,32 @@ public sealed class EscapeCheck
         {
             if (Of(callee) is not { } e) return;
             if (errors is not null && depth == 0 && call.ReadOnly is { } readOnly)
-                foreach (var param in e.Writes.Order())
+                foreach (var (param, written) in e.Changes.OrderBy(c => c.Key))
                     if (readOnly.TryGetValue(param, out var data))
                     {
-                        var decl = all.GetValueOrDefault(callee)?.Inst.Decl;
-                        string name = decl is not null && param < decl.Params.Count ? $"'{decl.Params[param].Name}'" : $"parameter {param + 1}";
-                        errors.Add(new CompileError(Li.CrossThreadView, call.Pos, $"{call.Text} hands '{Callee(callee)}' a view of {data.Origin}, which is "
-                            + $"read-only memory, and '{Callee(callee)}' writes through its {name}: copy the values into a place "
-                            + $"first and hand that place, {data.Copy}"));
+                        errors.Add(new CompileError(Li.ReadOnlyWrite, call.Pos, $"{call.Text} hands '{Callee(callee)}' a view of {data.Origin}, which is "
+                            + $"read-only memory, and '{Callee(callee)}' writes through its {ParamName(callee, param)} ({Where(written)}): copy the values "
+                            + $"into a place first and hand that place, {data.Copy}"));
                         break;
                     }
+            if (errors is not null && depth == 0 && call.AtAddress is { } atAddress)
+                foreach (var (param, used) in e.PlainUses.OrderBy(c => c.Key))
+                    if (atAddress.TryGetValue(param, out var root))
+                    {
+                        errors.Add(new CompileError(Li.AtAddress, call.Pos, $"{call.Text} hands '{Callee(callee)}' the view '{root}' of memory at an address, "
+                            + $"and '{Callee(callee)}' reads or writes its {ParamName(callee, param)} with a plain read or write ({Where(used)}), which an "
+                            + "optimizer may merge or leave out: use peek_volatile() and poke_volatile(v) there, or hand over the address and view "
+                            + "it there with at"));
+                        break;
+                    }
+            foreach (var (param, why) in e.Changes)
+                if (param < places.Count)
+                    foreach (var p in Lands(places[param]).OfType<ParamAtom>().Where(p => p.Level == 0))
+                        found.Changes.TryAdd(p.Index, new Why(call.Pos, Routine, call.Text, why));
+            foreach (var (param, why) in e.PlainUses)
+                if (param < places.Count)
+                    foreach (var p in Lands(places[param]).OfType<ParamAtom>().Where(p => p.Level == 0))
+                        found.PlainUses.TryAdd(p.Index, new Why(call.Pos, Routine, call.Text, why));
             if (!facts.Inst.Decl.IsLibrary)
             {
                 foreach (var param in e.Writes)
@@ -760,6 +808,11 @@ public sealed class EscapeCheck
             var parameters = through.OfType<ParamAtom>().ToList();
             if (!facts.Inst.Decl.IsLibrary && (parameters.Count > 0 || routines.Count == 0))
                 found.CallsUnknown ??= new Why(call.Pos, Routine, call.Text, inner);
+            // A routine value the build can't name may read what it is handed in any way.
+            if (parameters.Count > 0 || routines.Count == 0)
+                for (int i = 0; i < places.Count; i++)
+                    foreach (var p in Lands(places[i]).OfType<ParamAtom>().Where(p => p.Level == 0))
+                        found.PlainUses.TryAdd(p.Index, inner ?? new Why(call.Pos, Routine, call.Text));
             // A routine value read out of memory (a global, a field) names no routine here: the routines stored there
             // are the program's to get right, and the check doesn't follow them.
             foreach (var p in parameters)
@@ -768,6 +821,17 @@ public sealed class EscapeCheck
                 found.Invokes.TryAdd($"{p.Index}:{p.Level}:{call.Pos}:{call.Text}:{string.Join("|", parts.Select(x => string.Join(",", x.Order())))}",
                     (p.Index, p.Level, parts, inner ?? new Why(call.Pos, Routine, call.Text)));
             }
+        }
+
+        /// A parameter of `callee` as a message names it.
+        private string ParamName(string callee, int param) =>
+            all.GetValueOrDefault(callee)?.Inst.Decl is { } decl && param < decl.Params.Count ? $"'{decl.Params[param].Name}'" : $"parameter {param + 1}";
+
+        /// Where a chain of calls ends: the routine and line of the read or write, and what it is.
+        private static string Where(Why why)
+        {
+            var end = why.Store;
+            return $"'{end.Routine}', line {end.Pos.Line}: {end.Text}";
         }
 
         /// The effects a store of `value` into `place` gives the routine: a parameter stored into a global, or into

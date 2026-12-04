@@ -1,1 +1,1 @@
-mark(TABLE) hands 'mark' a view of the preset 'TABLE', which is read-only memory, and 'mark' writes through its 'values': copy the values into a place first and hand that place, copy: &Items[U8, 3] <- TABLE
+mark(TABLE) hands 'mark' a view of the preset 'TABLE', which is read-only memory, and 'mark' writes through its 'values' ('mark', line 8: values.getslot(0).poke(9))

@@ -7375,6 +7375,7 @@ public sealed partial class FunctionGen
         NoteNumberArgs(plan, sig);
         CheckStoreEscape(plan, sig);
         RecordStore(plan, sig);
+        RecordAccess(plan, sig);
         NoteGlobalStore(plan, sig);
         StackPlaceRefilled(plan, sig);
         NoteStoredViews(plan, sig);

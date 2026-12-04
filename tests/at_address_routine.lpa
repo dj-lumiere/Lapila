@@ -1,0 +1,27 @@
+# A view of memory at an address handed to routines that use only peek_volatile and poke_volatile: allowed.
+import Hosted
+
+record Gpio
+    out: U32
+    dir: U32
+
+### Turns the pins on.
+### :param regs: The registers.
+### :param pins: The pins.
+routine set_pins(regs: @Gpio, pins: U32) -> None
+    regs.dir.poke_volatile(pins)
+    regs.out.poke_volatile(regs.out.peek_volatile() | pins)
+    return
+
+### Reads the pins.
+### :param regs: The registers.
+### :returns: The pins.
+routine @Gpio.pins() -> U32
+    return me.out.peek_volatile()
+
+routine start() -> None
+    room: &Gpio <- Gpio(out: 1, dir: 0)
+    regs: @Gpio at room.getview().to[Addr]()
+    set_pins(regs, pins: 6)
+    Console.show("{regs.pins()}")
+    return

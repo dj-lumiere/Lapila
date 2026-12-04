@@ -1,1 +1,1 @@
-'v' views memory at an address, and what it is handed to reads it with peek
+outer(regs) hands 'outer' the view 'regs' of memory at an address, and 'outer' reads or writes its 'regs' with a plain read or write ('inner', line 7: p.peek())

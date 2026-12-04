@@ -1,10 +1,16 @@
-# A view of memory at an address handed to a routine is a build error: the routine would read it with peek.
-routine set(p: @U32) -> None
-    p.poke_volatile(1)
-    return
+# A view of memory at an address handed to a routine that reads it plainly, two calls down, is a build error naming that line.
+record Gpio
+    out: U32
+    dir: U32
+
+routine inner(p: @U32) -> U32
+    return p.peek()
+
+routine outer(regs: @Gpio) -> U32
+    return inner(regs.out)
 
 routine start() -> None
-    room: &U32 <- 0
-    v: @U32 at room.getview().to[Addr]()
-    set(v)
+    room: &Gpio <- Gpio(out: 1, dir: 0)
+    regs: @Gpio at room.getview().to[Addr]()
+    seen: U32 = outer(regs)
     return

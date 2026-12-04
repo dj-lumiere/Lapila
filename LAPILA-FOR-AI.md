@@ -373,9 +373,9 @@ routine start() -> None
   read-only data ...", and `"hello" is a text literal, a preset without a name; its memory is read-only: ... copy:
   &[Byte] <- "hello"` for a write into a literal itself). So is handing such a view to a routine whose body (or a
   routine it calls) writes through that parameter: `mark("hello") hands 'mark' a view of the text literal "hello",
-  which is read-only memory, and 'mark' writes through its 'text': copy the values into a place first and hand that
-  place, copy: &[Byte] <- "hello"`. A standard library routine counts as writing a parameter only where it may move
-  its memory. An array literal with a variable in it has no fixed place, so `xs: @[S32] = [a, 2]` is a build
+  which is read-only memory, and 'mark' writes through its 'text' ('mark', line N: the write): copy the
+  values into a place first and hand that place, copy: &[Byte] <- "hello"` (`LP-S1106`). Every write counts, the standard
+  library's (`swap`, `setitem`, ...), volatile and unbroken ones included, and the message names the line that writes. An array literal with a variable in it has no fixed place, so `xs: @[S32] = [a, 2]` is a build
   error that points to `xs: Items[S32, _] = [...]`, or to `xs: &Items[S32, _] <- [...]` and `xs.getview()`.
 - **Memory from a manager is written with `from`.** `words: &[U64] <- [0] * n from HEAP` (the count
   may be a runtime value: it calls `BorrowedSlice[T].construct(values: @[T], times: U64, manager)`),
@@ -671,9 +671,12 @@ routine start() -> None
     literal written there (`fb: @[U32] <- [0] * n at FRAME`, or view a fixed count with `@Items[U32, 16] at ...`). The
     address is an `Addr` (a hex literal works). No manager lends it, nothing gives it back, and no entity goes there
     (records of numbers and addresses do). The view, its fields, `stride`, `getslot`, `getslice` and the names bound to
-    them take only `peek_volatile` / `poke_volatile` (and `count`, `to[Addr]`): a plain `peek`/`poke`/`+=`/index, handing
-    the view to a routine, returning it or putting it in a value is `LP-S1470` (hand the `Addr` over and view it there with
-    `at`). `x <- v at a` without a type is `LP-S1470` too. A view from `addr.to[@T]()` isn't held to this. A literal wider than the target's addresses is one too,
+    them take only `peek_volatile` / `poke_volatile` (and `count`, `to[Addr]`): a plain `peek`/`poke`/`+=`/index is
+    `LP-S1470`. The view may be handed to a routine (`set_pins(regs, pins: 6)`, `regs.pins()`) when that routine and the
+    ones it hands it on to read and write it with `peek_volatile` / `poke_volatile` only: the build reads their bodies, and
+    a plain read or write there is `LP-S1470` naming that line. Handing it to a routine value (`f.call(regs)`), returning it
+    or putting it in a value is `LP-S1470` (hand the `Addr` over and view it there with `at`). `x <- v at a` without a type
+    is `LP-S1470` too. A view from `addr.to[@T]()` isn't held to this. A literal wider than the target's addresses is one too,
     and so is an address literal in another base (`4096`, `0b1000`: the error gives the `0x` spelling).
   - A number made from an address (`ptrtoint`) is a number, and the check doesn't follow it, the same as an `Addr`
     passed on to another routine. The build doesn't check an address made from a number: what it

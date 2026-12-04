@@ -284,6 +284,40 @@ public sealed partial class FunctionGen
             HoldsView = holdsView, EntityField = holdsView ? EntityOfField(into) : null });
     }
 
+    /// The memory routines that read through their receiver with a plain read, which an optimizer may merge or leave out.
+    private static readonly HashSet<string> PlainReadRoutines = ["peek", "peek_unaligned", "load", "getitem"];
+
+    /// The memory routines that write through their receiver with a plain write.
+    private static readonly HashSet<string> PlainWriteRoutines =
+        ["poke", "poke_unaligned", "store", "setitem", "copy", "swap", "zeroinit", "take_at", "shift_left", "shift_right", "poke_at"];
+
+    /// The memory routines that write through their first argument (`v.poke_into(p)`) with a plain write.
+    private static readonly HashSet<string> PlainWriteIntoRoutines = ["poke_into", "store_into", "copy_into"];
+
+    /// Whether a routine of this name is a plain read or write through memory, which an optimizer may merge or leave out.
+    internal static bool PlainMemoryRoutine(string name) =>
+        PlainReadRoutines.Contains(name) || PlainWriteRoutines.Contains(name) || PlainWriteIntoRoutines.Contains(name);
+
+    /// Records a read or a write through an address by one of the memory routines (the ones on a `@T`, a `@[T]`, a `&T`
+    /// or a `&[T]`): what a routine does through its parameters, which its callers check (EscapeCheck.AccessFact).
+    private void RecordAccess(CallPlan plan, Instance sig)
+    {
+        if (_escape is null) return;
+        string name = sig.Decl.Name;
+        if (!sig.IsTemplate && !(sig.Decl.IsLibrary && sig.Decl.Owner?.Name is "PointedCell" or "PointedSlice" or "BorrowedCell" or "BorrowedSlice")) return;
+        bool into = PlainWriteIntoRoutines.Contains(name);
+        bool plainRead = PlainReadRoutines.Contains(name);
+        bool plainWrite = PlainWriteRoutines.Contains(name) || into;
+        bool otherWrite = name is "poke_volatile" or "exchange_unbroken" or "compare_exchange_unbroken" || name.StartsWith("poke_unbroken", StringComparison.Ordinal)
+            || name.StartsWith("fetch_", StringComparison.Ordinal);
+        bool otherRead = name is "peek_volatile" || name.StartsWith("peek_unbroken", StringComparison.Ordinal);
+        if (!plainRead && !plainWrite && !otherWrite && !otherRead) return;
+        var through = into ? plan.Args.FirstOrDefault() : plan.Receiver;
+        if (through is null || AtomsOf(through) is not { Count: > 0 } place) return;
+        _escape.Accesses.Add(new EscapeCheck.AccessFact(place, plainWrite || otherWrite, plainRead || plainWrite, plan.Pos,
+            Spelled(plan.Receiver is not null ? new MethodCallExpr(plan.Receiver, name, [], plan.Args, plan.Pos) : new CallExpr(name, [], plan.Args, plan.Pos))));
+    }
+
     /// Whether a value of `t` holds a view: a `@T`, a `@[T]`, or a record, tuple, array, variant or entity with one in it.
     /// An Addr is a number and a Callable a routine, neither a view. A BorrowedCell or a BorrowedSlice holds its memory's
     /// address and its manager's, the place it was borrowed and where it goes back, which the group check follows, and a
@@ -370,9 +404,14 @@ public sealed partial class FunctionGen
             if (Param(i) is { } taken && (taken is PtrType { Pointee: not null } || Compiler.IsCoreSpan(taken, out _))
                 && ReadOnlyOrigin(handed[i]) is var (root, origin))
                 readOnly[i] = (origin, CopyHintFor(root, handed[i]));
+        // A view of memory at a fixed address handed on: a callee that reads or writes it plainly is a build error once
+        // every routine is built.
+        var atAddress = new Dictionary<int, string>();
+        for (int i = 0; i < handed.Count; i++)
+            if (AtRooted(handed[i])) atAddress[i] = AtRoot(handed[i]);
         // A call handed no address may still give one back: the address of the callee's thread-local. A program's routine
         // is kept whatever it is handed, since it may use the pool, which a work on another thread must not.
-        if (args.All(a => a.Count == 0) && !CarriesAddress(callee.Ret) && readOnly.Count == 0
+        if (args.All(a => a.Count == 0) && !CarriesAddress(callee.Ret) && readOnly.Count == 0 && atAddress.Count == 0
             && callee.Decl.IsLibrary && !EscapeCheck.UsesPool(plan.Decl)) return;
         string text = _dropping is not null && plan.Decl.Name == "destruct"
             ? $"drop {Spelled(_dropping)}"
@@ -389,6 +428,7 @@ public sealed partial class FunctionGen
         {
             Exclusive = exclusive.Count > 0 ? exclusive : null,
             ReadOnly = readOnly.Count > 0 ? readOnly : null,
+            AtAddress = atAddress.Count > 0 ? atAddress : null,
             Channels = channels.Count > 0 ? channels : null,
         });
     }

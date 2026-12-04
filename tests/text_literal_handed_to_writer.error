@@ -1,1 +1,1 @@
-mark("hello") hands 'mark' a view of the text literal "hello", which is read-only memory, and 'mark' writes through its 'text': copy the values into a place first and hand that place, copy: &[Byte] <- "hello"
+mark("hello") hands 'mark' a view of the text literal "hello", which is read-only memory, and 'mark' writes through its 'text' ('mark', line 6: text.getslot(0).poke(Byte('X')))

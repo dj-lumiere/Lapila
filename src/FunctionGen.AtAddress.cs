@@ -11,11 +11,6 @@ public sealed partial class FunctionGen
     /// The names that view memory at a fixed address, and the views taken from them.
     private readonly HashSet<string> _atViews = [];
 
-    /// What a view of memory at an address may do: read and write without being optimized away, and give the view of
-    /// a part (`stride`, `getslot`, a field) or of its count.
-    private static readonly HashSet<string> AtUses =
-        ["peek_volatile", "poke_volatile", "stride", "offset", "getslot", "getslice", "getview", "to", "count", "is_empty", "same", "notsame"];
-
     /// The calls whose result views the same memory as their receiver.
     private static readonly HashSet<string> AtParts = ["stride", "offset", "getslot", "getslice", "getview"];
 
@@ -141,14 +136,28 @@ public sealed partial class FunctionGen
     private void CheckAtUses(Expr e, bool asWhole)
     {
         if (!asWhole && AtRooted(e))
-            throw Err(Li.AtAddress, e.Pos, $"'{AtRoot(e)}' views memory at an address, and what it is handed to reads it with peek, which an optimizer may "
-                + $"leave out: hand over the address ({AtRoot(e)}.to[Addr]()) and view it there with at");
+            throw Err(Li.AtAddress, e.Pos, $"'{AtRoot(e)}' views memory at an address, and what keeps or returns it would read it with peek, which "
+                + $"an optimizer may leave out: hand the view to a routine that reads it with peek_volatile, or hand over the address "
+                + $"({AtRoot(e)}.to[Addr]()) and view it there with at");
         switch (e)
         {
             case MethodCallExpr m when AtRooted(m.Receiver):
-                if (!AtUses.Contains(m.Name)) throw AtPlainUse(m.Pos, AtRoot(m.Receiver));
+                // A routine of the view's own (`regs.enable()`) is checked with its body once every routine is built.
+                if (PlainMemoryRoutine(m.Name)) throw AtPlainUse(m.Pos, AtRoot(m.Receiver));
                 CheckAtReceiver(m.Receiver);
-                foreach (var a in m.Args) CheckAtUses(a, false);
+                CheckAtArgs(m.Args, ByValue(m));
+                return;
+            case MethodCallExpr m when m.Args.Any(AtRooted) && PlainMemoryRoutine(m.Name):
+                throw AtPlainUse(m.Pos, AtRoot(m.Args.First(AtRooted)));
+            case MethodCallExpr m:
+                CheckAtUses(m.Receiver, false);
+                CheckAtArgs(m.Args, ByValue(m));
+                return;
+            case CallExpr c:
+                CheckAtArgs(c.Args, false);
+                return;
+            case NsCallExpr n:
+                CheckAtArgs(n.Args, false);
                 return;
             case GetItemExpr g when AtRooted(g.Base):
                 throw AtPlainUse(g.Pos, AtRoot(g.Base));
@@ -162,6 +171,27 @@ public sealed partial class FunctionGen
             return;
         }
         foreach (var child in ExprTree.Children(e)) CheckAtUses(child, false);
+    }
+
+    /// Whether `m` calls a routine value (`f.call(regs)`), whose body the build can't name.
+    private bool ByValue(MethodCallExpr m) => m.Name == "call" && InferQuiet(m.Receiver) is CallableType;
+
+    /// The arguments of a call: a view of memory at an address handed to a routine is checked with the routine's body
+    /// once every routine is built (EscapeCheck), and one handed to a routine value is refused here.
+    private void CheckAtArgs(List<Expr> args, bool byValue)
+    {
+        foreach (var a in args)
+        {
+            if (AtRooted(a))
+            {
+                if (byValue)
+                    throw Err(Li.AtAddress, a.Pos, $"'{AtRoot(a)}' views memory at an address, and a routine value may read it with peek, which an "
+                        + $"optimizer may leave out: call the routine by its name, or hand over the address ({AtRoot(a)}.to[Addr]())");
+                CheckAtReceiver(a);
+                continue;
+            }
+            CheckAtUses(a, false);
+        }
     }
 
     /// The parts of a view chain (`regs.ctrl.stride(i)`): their own arguments are checked, the chain itself is the view.

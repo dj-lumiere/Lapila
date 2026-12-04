@@ -1,0 +1,1 @@
+flip(t) hands 'flip' a view of the preset 'TABLE', which is read-only memory, and 'flip' writes through its 'xs' ('flip', line 5: xs.swap(0, 1))

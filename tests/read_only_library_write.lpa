@@ -1,0 +1,11 @@
+# A preset's view handed to a routine that swaps two of its elements is a build error: the standard library's writes count.
+preset TABLE: Items[U32, _] = [1, 2, 3]
+
+routine flip(xs: @[U32]) -> None
+    xs.swap(first: 0, second: 1)
+    return
+
+routine start() -> None
+    t: @[U32] = TABLE
+    flip(t)
+    return

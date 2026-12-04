@@ -80,7 +80,8 @@ public sealed partial class FunctionGen
         return e switch
         {
             StrLit text => (e, $"the text literal {Quoted(text.Value)}"),
-            ArrayLit { IsTuple: false } lit => (e, $"the array literal on line {lit.Pos.Line}"),
+            // An array literal with a variable in it is put in the routine's frame, which the routine may write.
+            ArrayLit { IsTuple: false } lit when IsConstant(lit) => (e, $"the array literal on line {lit.Pos.Line}"),
             PresetRef r when ResolvePresetQuiet(r) is { IsReadOnly: true } => (e, $"the preset '{r.Name}'"),
             ValueRef v when _readOnlyData.TryGetValue(v.Name, out var origin) => (e, origin),
             MethodCallExpr { Name: "getslot" or "getslice" or "getview" or "to" or "stride" or "offset" } m => ReadOnlyOrigin(m.Receiver),
