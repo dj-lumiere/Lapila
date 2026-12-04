@@ -296,6 +296,7 @@ public static class Li
     public static readonly Code PausableSwitchesStacks = S(1465, "PausableSwitchesStacks", "A routine that may switch stacks (a fiber's park, yield or wait) called inside a pausable routine.");
     public static readonly Code PausableRetrieve = S(1466, "PausableRetrieve", "A retrieve() of work on this thread's CoroutineManager inside a pausable routine.");
     public static readonly Code PauseTarget = S(1467, "PauseTarget", "What a pauseuntil waits for whose type the builder can't tell, or that doesn't obey Eventual.");
+    public static readonly Code CompoundTarget = S(1468, "CompoundTarget", "A compound assignment (x += v) on an address or on a value, which it can't change.");
 
     // Warning, numbers shared with Revare and Mielia
     public static readonly Code UnusedLoopName = W(10, "UnusedLoopName", "A loop named but not used by any break or continue.", shared: true);

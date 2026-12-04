@@ -111,6 +111,9 @@ public sealed class Printer
             case ExprStmt { Value: MethodCallExpr { FromOperator: true, Name: "setitem", Args: [var index, var value] } set }:
                 Line(s, indent, $"{Expr(set.Receiver, Operators.UnaryPrecedence + 1)}[{Expr(index)}] = {Expr(value)}");
                 break;
+            case ExprStmt { Value: MethodCallExpr { Compound: { } op, Args: [var changed] } compound } when compound.Receiver is BinaryExpr { Right: var amount }:
+                Line(s, indent, $"{Expr(changed)} {op}= {Expr(amount)}");
+                break;
             case ExprStmt e:
                 foreach (var a in e.Annotations) Line(s, indent, "@" + Annotation(a));
                 Line(s, indent, Expr(e.Value));

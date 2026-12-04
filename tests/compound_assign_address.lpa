@@ -1,0 +1,9 @@
+# += on an address variable is a build error: an address moves with stride.
+routine bump(p: @S64) -> None
+    p += 1
+    return
+
+routine start() -> None
+    x: &S64 <- 1
+    bump(x)
+    return

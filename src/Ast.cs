@@ -605,6 +605,10 @@ public sealed record MethodCallExpr(Expr Receiver, string Name, List<TypeRef> Ty
     /// `foe.alive` written without parentheses: the read of a `@property` routine, which the builder turns into this
     /// call before it builds the line.
     public bool PropertyRead { get; init; }
+
+    /// `x += v` (the operator in front of `=`): the line is this call, `(x.load() + v).store_into(x)` for a place or
+    /// `(f.peek() + v).poke_into(f)` for a field, and is printed back as written.
+    public string? Compound { get; init; }
 }
 
 /// `a + b`, `a == b`, `a and b`, ...: an operator, sugar for the routine of that name on the left operand

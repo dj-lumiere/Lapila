@@ -2015,6 +2015,7 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
             return new ExprStmt(tried, pos);
         }
         var lhs = ParsePostfix();
+        if (CompoundOperatorAhead() is { } compound) return ParseCompound(lhs, compound, pos);
         // `me.next <- value from manager`: a field that holds an E? gets a new place from the manager.
         if (Accept(TokenKind.LeftArrow))
         {
@@ -2034,6 +2035,56 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
             throw new CompileError(Li.StatementSyntax, pos, "a statement must be a binding or a call");
         ExpectLineEnd();
         return new ExprStmt(lhs, pos);
+    }
+
+    /// The operators that may stand in front of `=` to change a place by its own value: `x += 1`.
+    private static readonly HashSet<string> CompoundOperators =
+    [
+        "+", "+%", "+^", "+!", "-", "-%", "-^", "-!", "*", "*%", "*^", "*!", "/", "/!", "//", "%", "**",
+        "&", "|", "^", "<<", ">>", ">>>",
+    ];
+
+    /// The operator of `x op= v` at the cursor, and how many tokens it takes with its `=`, or null. The `=` sits against
+    /// the operator. `+!=` reads as `+` and `!=`, and `/=` as a slash and `=`.
+    private (string Op, int Tokens)? CompoundOperatorAhead()
+    {
+        var first = Cur;
+        string? op = first.Kind switch
+        {
+            TokenKind.Op => first.Text,
+            TokenKind.Slash => "/",
+            TokenKind.Pipe => "|",
+            _ => null,
+        };
+        if (op is null) return null;
+        var next = PeekTok(1);
+        bool against = next.Pos.Line == first.Pos.Line && next.Pos.Col == first.Pos.Col + first.Text.Length;
+        if (!against) return null;
+        if (next.Kind == TokenKind.Eq && CompoundOperators.Contains(op)) return (op, 2);
+        // `a +!= b`: the lexer read `!=` after the `+`.
+        if (next is { Kind: TokenKind.Op, Text: "!=" } && op is "+" or "-" or "*" or "/") return (op + "!", 2);
+        return null;
+    }
+
+    /// `x op= v`: the place `x` (a `&T`) or the field `x` (`me.count`, read through its address) gets `x op v`. It is
+    /// one load, the operator and one store, not one indivisible step.
+    private Stmt ParseCompound(Expr lhs, (string Op, int Tokens) compound, Pos pos)
+    {
+        var opPos = Cur.Pos;
+        for (int i = 0; i < compound.Tokens; i++) Next();
+        if (lhs is GetItemExpr)
+            throw new CompileError(Li.StatementSyntax, opPos,
+                $"'{compound.Op}=' changes a place or a field. An element is read and set by its index: xs[i] = xs[i] {compound.Op} v");
+        if (lhs is not (ValueRef or FieldExpr or PresetRef { Owner: null }))
+            throw new CompileError(Li.StatementSyntax, opPos,
+                $"'{compound.Op}=' changes a place (x: &T) or a field (me.count). Write the load and the store: (p.peek() {compound.Op} v).poke_into(p)");
+        var value = ParseExpr();
+        ExpectLineEnd();
+        bool place = lhs is ValueRef or PresetRef;
+        var read = new MethodCallExpr(lhs, place ? "load" : "peek", [], [], opPos);
+        var changed = new BinaryExpr(compound.Op, read, value, opPos);
+        var write = new MethodCallExpr(changed, place ? "store_into" : "poke_into", [], [lhs], opPos) { Compound = compound.Op };
+        return new ExprStmt(write, pos);
     }
 
     /// A keyword at the head of a line that is a value's name after all: `then: U64 = 1`, `until.poke(0)`. A word no

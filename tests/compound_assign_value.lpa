@@ -1,0 +1,5 @@
+# += on a value bound with = is a build error: a value is bound once.
+routine start() -> None
+    y: S64 = 1
+    y += 1
+    return

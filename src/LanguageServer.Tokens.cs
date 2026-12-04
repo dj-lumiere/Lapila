@@ -93,7 +93,8 @@ public static partial class LanguageServer
 
         var sourceLines = text.Replace("\r\n", "\n").Split('\n');
         int prevLine = 0, prevChar = 0;
-        foreach (var (spanLine, spanCol, length, kind) in spans.OrderBy(x => x.Line).ThenBy(x => x.Col))
+        // A name the builder reads twice in one line (`x += 1` is `x.load()` and `store_into(x)`) is colored once.
+        foreach (var (spanLine, spanCol, length, kind) in spans.DistinctBy(x => (x.Line, x.Col)).OrderBy(x => x.Line).ThenBy(x => x.Col))
         {
             int line = spanLine - 1, ch = spanCol - 1;
             data.Append(line - prevLine);

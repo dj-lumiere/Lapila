@@ -2513,6 +2513,12 @@ public sealed partial class FunctionGen
                 if (kept.Name == "put_failure") EmitPutFailure(kept);
                 else EmitThrowFailureFrom(kept);
                 break;
+            case ExprStmt { Value: MethodCallExpr { Compound: { } op, Args: [ValueRef changed] } } when !_stackPlaces.ContainsKey(changed.Name)
+                && InferQuiet(changed) is { } changedType && changedType is not RecordType { Decl.Name: "BorrowedCell" }:
+                throw Err(Li.CompoundTarget, changed.Pos, changedType is PtrType
+                    ? $"'{changed.Name}' is an address, and '{op}=' changes a place or a field: move the address with {changed.Name}.stride(n), "
+                      + $"change what it points at with ({changed.Name}.peek() {op} v).poke_into({changed.Name})"
+                    : $"'{changed.Name}' is a value, bound once, and '{op}=' changes a place: keep it in one (x: &T <- value) or bind a new value");
             case ExprStmt e:
             {
                 // A call that never returns (`Crash.stop()`) ends the body here.

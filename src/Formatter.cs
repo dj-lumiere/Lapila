@@ -120,6 +120,9 @@ public static class Formatter
 
     private static readonly string[] Operators =
     [
+        // The compound assignments (`x += 1`) first: each is one operator, kept whole.
+        ">>>=", "<<=", ">>=", "**=", "//=", "/!=", "+%=", "+^=", "+!=", "-%=", "-^=", "-!=", "*%=", "*^=", "*!=",
+        "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=",
         ">>>", "<=>", "===", "!==", "<<", ">>", "<=", ">=", "==", "!=", "**", "//", "/!", "->", "=>", "<-", ":=",
     ];
 

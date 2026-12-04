@@ -1272,9 +1272,12 @@ routine start() -> None
   type is expected (a binding, an argument, a carried value, a return), a leading `.` leaves it out:
   `xs: &List[S64] <- .construct(manager)`, `p: Point = .construct(x: 1, y: 2)`, `return .construct(x: 1, y: 2)`. Not at the head of a chain or as a statement.
 - **`@T` or `T`** (for `me` and any parameter): take `@T` when the routine changes the value in place, or
-  when copying it is unwanted (a large value); take `T` when a copy is fine and the value isn't changed. There are no
-  compound assignments (`+=`, `add_assign`): change a value in memory by load, act, store —
-  `(p.peek() + 1).poke_into(p)`.
+  when copying it is unwanted (a large value); take `T` when a copy is fine and the value isn't changed. `x += v` changes
+  a place (`x: &T`, a global) or a field (`me.count`, `s.hits` through a `@T`): it is `(x.load() + v).store_into(x)`
+  (a field: `peek` / `poke_into`), one read, the operator (overflow as the operator alone), one write, not atomic. Every
+  operator takes it: `+= -= *= /= //= %= **=`, `+%= +^= +!=` (and for `-`, `*`), `/!=`, `&= |= ^= <<= >>= >>>=`. On an
+  address variable (`p: @T`, moved with `stride`) or a value bound with `=` it is `LP-S1468`. An element is set by its
+  index (`xs[i] = xs[i] + v`), and a pointer that isn't a field by load, act, store: `(p.peek() + 1).poke_into(p)`.
 - **Methods through a pointer.** `p.m()` finds `routine @T.m` first, then `PointedCell`'s own methods (`offset`,
   `to[@U]`, ...): the more specific receiver wins. A `routine PointedCell[X].m` and a `routine @X.m` with the same
   parameters are the same call, a build error asking to rename one. Value methods (`routine T.m`, such as every
@@ -3194,6 +3197,7 @@ S1100 memory and access, S1120 work, S1130 failures, S1150 control flow, S1180 e
 - `LP-S1465`: A routine that may switch stacks (a fiber's park, yield or wait) called inside a pausable routine.
 - `LP-S1466`: A retrieve() of work on this thread's CoroutineManager inside a pausable routine.
 - `LP-S1467`: What a pauseuntil waits for whose type the builder can't tell, or that doesn't obey Eventual.
+- `LP-S1468`: A compound assignment (x += v) on an address or on a value, which it can't change.
 
 ### Warnings (`LP-W`)
 

@@ -1,0 +1,40 @@
+# x op= v changes a place, a field and a global: every operator, the overflow forms and a float one.
+import Hosted
+
+record Counter
+    calls: S64
+    total: U32
+
+global TICKS: &U64 <- 0
+
+routine bump(c: @Counter, by: U32) -> None
+    c.calls += 1
+    c.total *%= by
+    return
+
+routine start() -> None
+    x: &S64 <- 10
+    x += 5
+    x -= 2
+    x *= 3
+    x //= 4
+    x %= 5
+    x <<= 3
+    x >>= 1
+    x |= 1
+    x &= 13
+    x ^= 6
+    Console.show(x.load())
+    f: &B64 <- 1.5
+    f +!= 2.25
+    f /= 2.0
+    Console.show(f.load())
+    c: &Counter <- Counter(calls: 0, total: 3)
+    bump(c, by: 7)
+    bump(c, by: 7)
+    Console.show(c.calls.peek())
+    Console.show(c.total.peek())
+    TICKS += 41
+    TICKS +%= 1
+    Console.show(TICKS.load())
+    return
