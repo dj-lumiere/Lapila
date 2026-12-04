@@ -528,6 +528,12 @@ public sealed partial class FunctionGen
     /// `borrow_and_fill`). `from STACK` makes the place a slot of this routine's frame, which the field holds with no
     /// manager. `place <- steal cell` moves in a `&E` that holds its place already. The place must hold nothing: a poke
     /// into one that holds something is the memory check's error.
+    private PresetDecl? FindPresetQuiet(PresetRef g)
+    {
+        try { return _c.FindPreset("", g.Name, _env.File, g.Pos, g.Path); }
+        catch (CompileError) { return null; }
+    }
+
     private void EmitFill(FillStmt f)
     {
         var printer = new Printer();
@@ -543,6 +549,11 @@ public sealed partial class FunctionGen
             EmitOverwrite(f.Place, f);
             return;
         }
+        // `TOTAL <- 5` where no global or preset is named TOTAL: an UPPER_SNAKE name is read as a global's, so a new place
+        // takes a lower-case name or its written type.
+        if (f.Place is PresetRef { Owner: null, Path: null } unnamed && !_values.ContainsKey(unnamed.Name) && FindPresetQuiet(unnamed) is null)
+            throw Err(Li.BindingTypeUnknown, f.Pos, $"no global is named '{unnamed.Name}', and '{unnamed.Name} <-' writes one, because an UPPER_SNAKE name is a "
+                + $"global's or a preset's: bind a new place with a lower-case name ({unnamed.Name.ToLowerInvariant()} <- ...) or with its type ({unnamed.Name}: &T <- ...)");
         if (Infer(f.Place) is not PtrType { Pointee: RecordType { Decl.Name: "BorrowedCell", Args: [var held] } cell }
             || cell.Decl.Module != Compiler.SystemModule)
             throw Err(Li.ManagerFill, f.Pos, $"'<-' fills a field that keeps an E? (an entity or nothing) with a place from a manager, and "

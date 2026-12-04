@@ -1,0 +1,4 @@
+# An UPPER_SNAKE name with '<-' writes a global: with no global of that name, a build error shows how to bind a new place.
+routine start() -> None
+    TOTAL <- 5
+    return
