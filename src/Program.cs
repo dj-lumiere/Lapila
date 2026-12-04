@@ -467,6 +467,8 @@ static partial class Cli
             files.Add(args[i]);
         }
         var target = targetArgs.Build();
+        // One file with a config.toml in its folder brings the project's modules it imports, as `build` and `run` do.
+        var sources = (files.Count == 1 ? ManifestBeside(files)?.Sources : null) ?? files;
         // With files, the check covers their presets and routines and every instance those reach. The standard library's
         // own routines are the same for every program, so only `lapila check` without a file checks all of them.
         var own = files.Select(f => ShownPath(Path.GetFullPath(f))).ToHashSet();
@@ -480,7 +482,7 @@ static partial class Cli
         int instances = 0;
         foreach (bool heapCheck in new[] { true, false })
         {
-            var decls = LoadDecls([.. files], target);
+            var decls = LoadDecls([.. sources], target);
             ownDecls ??= decls;
             // The race check's declarations go with the heap check off, so each side of both is checked once.
             var compiler = new Compiler(target, decls, trace ?? true, heapCheck, raceCheck: !heapCheck && RaceCheckable(target));
