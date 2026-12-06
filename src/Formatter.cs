@@ -1144,10 +1144,12 @@ public static class Formatter
     {
         // A file with top-level lines runs them in the order written, between its declarations, so nothing moves.
         if (lines.Any(IsTopLevelLine)) return lines;
-        // The file's opening comment, followed by a blank line, stays on top.
+        // The file's opening comment stays on top: followed by a blank line, or right above the imports (sorting them
+        // must not move one above it).
         int start = 0;
         while (start < lines.Count && lines[start].StartsWith("#") && !IsDivider(lines[start])) start++;
-        if (start == 0 || start >= lines.Count || lines[start].Length != 0) start = 0;
+        bool headerTight = start > 0 && start < lines.Count && DeclKindOf(lines[start]) is DeclKind.Module or DeclKind.Import;
+        if (start == 0 || start >= lines.Count || (lines[start].Length != 0 && !headerTight)) start = 0;
         var header = lines.Take(start).ToList();
 
         var units = new List<DeclChunk>();
@@ -1237,7 +1239,7 @@ public static class Formatter
         if (ordered.Select(u => u.Index).SequenceEqual(units.Select(u => u.Index))) return lines;
 
         var result = new List<string>(header);
-        if (header.Count > 0) result.Add("");
+        if (header.Count > 0 && !headerTight) result.Add("");
         DeclChunk? previous = null;
         foreach (var u in ordered)
         {

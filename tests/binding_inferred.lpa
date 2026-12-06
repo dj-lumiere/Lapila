@@ -1,6 +1,6 @@
 # A binding without a type takes it from its value: = a value, <- a place of it, or the ticket or emitter a call hands over.
-import Hosted
 import Collections
+import Hosted
 
 record Point
     x: S64

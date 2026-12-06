@@ -1,11 +1,11 @@
 # x op= v changes a place, a field and a global: every operator, the overflow forms and a float one.
 import Hosted
 
+global TICKS: &U64 <- 0
+
 record Counter
     calls: S64
     total: U32
-
-global TICKS: &U64 <- 0
 
 routine bump(c: @Counter, by: U32) -> None
     c.calls += 1

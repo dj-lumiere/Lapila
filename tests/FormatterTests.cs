@@ -20,6 +20,14 @@ public class FormatterTests
     }
 
     [Fact]
+    public void SortingImportsKeepsTheOpeningCommentOnTop()
+    {
+        const string source = "# The opening comment.\nimport Hosted\nimport Collections\n\nroutine start() -> None\n    return\n";
+        const string expected = "# The opening comment.\nimport Collections\nimport Hosted\n\nroutine start() -> None\n    return\n";
+        Assert.Equal(expected, Formatter.Format(source));
+    }
+
+    [Fact]
     public void ModuleImportsAndBodyAreSeparatedByOneBlankLine()
     {
         const string expected = "module A\n\nimport B\nimport C\n\nroutine start() -> None\n    return\n";
