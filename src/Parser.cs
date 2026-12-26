@@ -35,6 +35,11 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
     /// has bound so far; null outside a routine body. A bare name that is one of them is that value (the nearest name
     /// wins), and otherwise a preset, a global, or a type.
     private HashSet<string>? _values = values?.ToHashSet();
+    /// Lines that go before the line just parsed: a tuple put into places (`p, q <- pair()`) or passed to carried
+    /// values (`continue with (v, at): step(at)`) is taken apart into hidden names first. Whoever adds the parsed line
+    /// to a body puts these in front of it (<see cref="WithLinesBefore"/>).
+    private readonly List<Stmt> _linesBefore = [];
+    private int _tupleTemps;
     private List<string> _routineValues = [];
 
     /// The routine being parsed: its name as written, and its head's binding lines, for the errors that point there.
@@ -1799,7 +1804,7 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
                 stmt = stmt is ExprStmt instruction
                     ? instruction with { Annotations = prefixes }
                     : throw new CompileError(Li.AnnotationPlacement, prefixes[0].Pos, "@asm_prefix goes on the line before an instruction");
-            stmts.Add(stmt);
+            stmts.AddRange(WithLinesBefore(stmt));
         }
         if (_values is not null && outer is not null) _values = outer;
         return stmts;
@@ -2024,6 +2029,19 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
             } while (Accept(TokenKind.Comma));
             if (Is(TokenKind.Colon))
                 throw Error(Li.StatementSyntax, "a tuple's items take their types from the tuple: write a, b = ... without types");
+            // `p, q <- pair()`: each item of the tuple goes into a place that is there already, the first item into the
+            // first place. The tuple is taken apart into hidden names first, so a place read on the right gives its
+            // old value.
+            if (Accept(TokenKind.LeftArrow))
+            {
+                var tuple = ParseExpr();
+                ExpectLineEnd();
+                var items = TupleTemps(names.Count, pos);
+                _linesBefore.Add(new DestructureStmt(items, tuple, pos) { Takers = "places" });
+                for (int i = 0; i < names.Count - 1; i++)
+                    _linesBefore.Add(new FillStmt(new ValueRef(names[i].Item1, names[i].Item2), new ValueRef(items[i].Name, pos), pos));
+                return new FillStmt(new ValueRef(names[^1].Item1, names[^1].Item2), new ValueRef(items[^1].Name, pos), pos);
+            }
             Expect(TokenKind.Eq, "'='");
             var value = ParseValue(col);
             if (value is not WhenExpr) ExpectLineEnd();
@@ -2380,7 +2398,7 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
             {
                 oneLine = true;
                 if (asValue && IsKeyword(Cur) && Cur.Text is "return" or "throw" or "jump" or "continue" or "break" or "unreachable" or "todo" && !StartsValue())
-                    body = [ParseLeave()];
+                    body = WithLinesBefore(ParseLeave());
                 else if (asValue)
                 {
                     var at = Cur.Pos;
@@ -2389,7 +2407,7 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
                 else
                 {
                     var one = ParseArmStmt(col);
-                    body = one is null ? [] : [one];
+                    body = one is null ? [] : WithLinesBefore(one);
                     if (one is null && _values is not null && beforePattern is not null)
                         carriedOn.AddRange(_values.Where(n => !beforePattern.Contains(n)));
                 }
@@ -2517,6 +2535,22 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
                     with = [];
                     do
                     {
+                        // `continue with (v, at): step(at)`: the items of one tuple go to several carried values.
+                        if (Is(TokenKind.LParen))
+                        {
+                            var open = Next().Pos;
+                            var carried = new List<Token>();
+                            do carried.Add(Expect(TokenKind.Ident, "the name of a carried value: continue with (a, b): pair"));
+                            while (Accept(TokenKind.Comma));
+                            Expect(TokenKind.RParen, "')' after the carried values");
+                            Expect(TokenKind.Colon, "':' and the tuple whose items the next round gets");
+                            var tuple = ParseExpr();
+                            var items = TupleTemps(carried.Count, open);
+                            _linesBefore.Add(new DestructureStmt(items, tuple, open) { Takers = "carried values" });
+                            for (int i = 0; i < carried.Count; i++)
+                                with.Add((carried[i].Text, new ValueRef(items[i].Name, carried[i].Pos), carried[i].Pos));
+                            continue;
+                        }
                         var n = Expect(TokenKind.Ident, "the name of a carried value: continue with a: a2");
                         Expect(TokenKind.Colon, "':' and the value the next round gets");
                         with.Add((n.Text, ParseExpr(), n.Pos));
@@ -3280,6 +3314,30 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
 
     /// The name a parameter, binding, or slot gives a value. A word a statement or an expression starts with is a
     /// value's name only between backticks.
+    /// The line just parsed with the lines that go before it (<see cref="_linesBefore"/>), which are cleared.
+    private List<Stmt> WithLinesBefore(Stmt line)
+    {
+        if (_linesBefore.Count == 0) return [line];
+        List<Stmt> lines = [.. _linesBefore, line];
+        _linesBefore.Clear();
+        return lines;
+    }
+
+    /// Hidden names for the items of a tuple taken apart on the way to places or carried values. A dot keeps them
+    /// apart from every name a program can write.
+    private List<(string Name, Pos Pos)> TupleTemps(int count, Pos pos)
+    {
+        int n = _tupleTemps++;
+        var items = new List<(string, Pos)>(count);
+        for (int i = 0; i < count; i++)
+        {
+            string name = $"tuple.{n}.{i}";
+            _values?.Add(name);
+            items.Add((name, pos));
+        }
+        return items;
+    }
+
     private Token ValueName(string what, bool receiver = false)
     {
         var n = Expect(TokenKind.Ident, what);

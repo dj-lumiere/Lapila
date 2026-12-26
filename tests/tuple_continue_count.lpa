@@ -1,0 +1,7 @@
+# A tuple passed to carried values goes to exactly as many as it has items.
+
+routine start() -> None
+    t: (S64, S64, S64) = (1, 2, 3)
+    until a > 0 with a: S64 = 0, b: S64 = 0
+        continue with (a, b): t
+    return

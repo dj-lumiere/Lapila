@@ -338,7 +338,12 @@ public sealed record ExprStmt(Expr Value, Pos Pos) : Stmt(Pos)
 
 /// `q, r = div_rem(a, b)`: binds every item of a tuple, each with the item's type. Tuples are the only values
 /// taken apart this way.
-public sealed record DestructureStmt(List<(string Name, Pos Pos)> Names, Expr Value, Pos Pos) : Stmt(Pos);
+public sealed record DestructureStmt(List<(string Name, Pos Pos)> Names, Expr Value, Pos Pos) : Stmt(Pos)
+{
+    /// What takes the items, for the message when the count is wrong: "names", or "places" / "carried values" when the
+    /// parser took the tuple apart on the way to them.
+    public string Takers { get; init; } = "names";
+}
 
 /// `if c` and its body, `else if` / `else` and theirs. A body is a region: a name bound in it isn't visible after it,
 /// and a body that doesn't leave (return, break, continue, jump) goes on with the line after the whole `if`. An

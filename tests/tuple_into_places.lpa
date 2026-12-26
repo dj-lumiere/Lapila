@@ -1,0 +1,22 @@
+# A tuple's items go into places that are there already (p, q <- pair()) and to carried values
+# (continue with (v, at): pair()), the first item first. The tuple is worked out before any place changes.
+
+import Hosted
+
+### The value at a position and the position after it.
+### :param at: The position.
+### :returns: The value and the next position.
+routine step(at: S64) -> (S64, S64)
+    return (at * 10, at + 1)
+
+routine start() -> None
+    value: &S64 <- 0
+    at: &S64 <- 1
+    value, at <- step(at: at.load())
+    Console.show("{value.load()} {at.load()}")
+    value, at <- step(at: at.load())
+    Console.show("{value.load()} {at.load()}")
+    until i >= 3 with i: S64 = 0, v: S64 = 0, next: S64 = 1
+        Console.show("round {i}: {v} {next}")
+        continue with i: i + 1, (v, next): step(at: next)
+    return

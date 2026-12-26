@@ -1011,7 +1011,8 @@ public static partial class LanguageServer
                     Expr(e.Value);
                     break;
                 case DestructureStmt d:
-                    foreach (var (name, pos) in d.Names)
+                    // A hidden name the parser made (a tuple on its way to places) has a dot and no text of its own.
+                    foreach (var (name, pos) in d.Names.Where(n => !n.Name.Contains('.')))
                     {
                         _written.Remove(name);
                         _definedAt[name] = pos;

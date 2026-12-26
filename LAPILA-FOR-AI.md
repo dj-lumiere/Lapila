@@ -959,7 +959,8 @@ routine start() -> None
   with `continue with n: next, steps: steps + 1`, or leaves with `break` or `return`: a body that reaches its end
   without them is a build error ("the body of a loop that carries values ends here without passing them on"). The
   values after `continue with` are evaluated only on that path, so `n - 1` under `if n > 0` never underflows. `for`
-  carries values the same way: `for i in 0 til n with total: U64 = 0`, `continue with total: total + i`.
+  carries values the same way: `for i in 0 til n with total: U64 = 0`, `continue with total: total + i`. A tuple
+  goes to several at once: `continue with i: i + 1, (v, at): step(at)`.
 - **Narrowing.** A `when x` (or `when p.second`, a member path of a record value) on an optional whose `is None` arm
   leaves (`return`, `break`, `continue`, `throw`) goes on with the other branch (`else` may be left out or be
   `nothing`), and below it `x` / `p.second` is the value type, until a line puts a new value in that path or in a path
@@ -1744,7 +1745,9 @@ routine start() -> None
   parentheses around one value); fields `item0` .. `item3`. Returning several values is returning a tuple:
   `-> (U64, U64)`, `return (q, r)`.
 - `q, r = div_rem(a, b)` takes a tuple apart, every item, no types. It's the only destructuring: a record's
-  fields are read by name. Nested tuples come apart one level at a time.
+  fields are read by name. Nested tuples come apart one level at a time. `p, q <- pair()` puts the items into places
+  that are there already (`p: &S64`), and `continue with (v, at): step(at)` hands them to carried values. Both take
+  the tuple apart into hidden names first, so the right side sees the old values. The count must match (LP-S220).
 - A tuple value takes its type from where it goes (`t: (S64, S64) = (1, 2)`); with nowhere to take it from, it's
   an error. An `Items` or a `Slots` is `[1, 2]`, never `(1, 2)`, and a tuple never `[1, 2]`.
 - Parentheses make a tuple type and hold a call's arguments. Around one value they group nothing, so `(a)` is `a`

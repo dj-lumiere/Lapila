@@ -1,0 +1,8 @@
+# A tuple goes into exactly as many places as it has items.
+
+routine start() -> None
+    t: (S64, S64, S64) = (1, 2, 3)
+    a: &S64 <- 0
+    b: &S64 <- 0
+    a, b <- t
+    return

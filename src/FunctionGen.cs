@@ -2546,7 +2546,7 @@ public sealed partial class FunctionGen
                 if (v.Type is not RecordType { IsTuple: true } tuple)
                     throw Err(Li.DestructuringArity, d.Value.Pos, $"only a tuple can be taken apart, and this is {v.Type}; read its fields by name");
                 if (tuple.Args.Count != d.Names.Count)
-                    throw Err(Li.DestructuringArity, d.Pos, $"{tuple} has {tuple.Args.Count} items, and {d.Names.Count} names take them");
+                    throw Err(Li.DestructuringArity, d.Pos, $"{tuple} has {tuple.Args.Count} items, and {d.Names.Count} {d.Takers} take them");
                 var shape = _c.Shape(tuple);
                 for (int i = 0; i < d.Names.Count; i++)
                 {

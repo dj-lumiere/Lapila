@@ -285,7 +285,8 @@ public static partial class LanguageServer
                         Values.Add((bind.Name, bind.Type));
                         break;
                     case DestructureStmt d:
-                        foreach (var (name, _) in d.Names) Values.Add((name, null));
+                        // A hidden name the parser made (a tuple on its way to places) has a dot: not offered.
+                        foreach (var (name, _) in d.Names.Where(n => !n.Name.Contains('.'))) Values.Add((name, null));
                         break;
                     case LoopStmt l:
                         if (l.Var is not null) Values.Add((l.Var, null));
