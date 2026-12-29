@@ -1125,7 +1125,6 @@ infallible routine check_range(at: Addr, size: U64) -> @[Byte]
     when check wait_out_range(at, size)
         is @[Byte] as sentence => return sentence
         is DeadlockError as error => return error.description
-        is Crashables as error => throw error
 
 ### Waits until no other flow holds an access inside the memory, or finds that this flow does itself.
 ### :param at: The memory's first byte.

@@ -1523,7 +1523,7 @@ routine start() -> None
   and the failures: `is NotFoundError as e` one crashable, `is FsError as e` a variant of crashables (the ones the
   `Check` can hold), `is Crashables as e` every crashable the other arms don't name, `else as e` the rest. Failures no
   arm observes go on to the caller (as if `is Crashables as e => throw e` were written): a `try` or `check` above
-  receives them, and with none above the program stops there. So a failure is passed on with `v: T = when check f(x)` and only the value arm, and a tail call
+  receives them, and with none above the program stops there. `is Crashables as e => throw e` is never needed: leave it out. So a failure is passed on with `v: T = when check f(x)` and only the value arm, and a tail call
   is `return when check f(x)` + `is T as v => v`. `throw e` of a caught crashable, a `Crashables`, or a variant of
   crashables gives it to the caller as it is. A binding may be written `r: Check[S64] = check f(x)`: the check gives
   the list.
