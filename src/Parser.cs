@@ -40,6 +40,13 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
     /// to a body puts these in front of it (<see cref="WithLinesBefore"/>).
     private readonly List<Stmt> _linesBefore = [];
     private int _tupleTemps;
+
+    /// Set right before a line's whole value is parsed (a binding's, a return's): only there may `value ?? break`
+    /// leave, since a `when` that leaves is seen by the line it stands in.
+    private bool _wholeValue;
+
+    /// Whether a value read from the lines below (a `when` written out) stands here, so the line has ended already.
+    private static bool ReadsLines(Expr value) => value is WhenExpr { FromCoalesce: false };
     private List<string> _routineValues = [];
 
     /// The routine being parsed: its name as written, and its head's binding lines, for the errors that point there.
@@ -1408,10 +1415,11 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
     private TypeRef ParseOptionalAtom()
     {
         var atom = ParseTypeAtom();
-        while (Is(TokenKind.Question))
+        while (Is(TokenKind.Question) || IsOp("??"))
         {
-            Next();
-            atom = new TypeRef("Optional", [new TypeArgType(Inner(atom))], atom.Pos) { Path = Compiler.SystemModule, Question = true };
+            int marks = Next().Text.Length;
+            for (int m = 0; m < marks; m++)
+                atom = new TypeRef("Optional", [new TypeArgType(Inner(atom))], atom.Pos) { Path = Compiler.SystemModule, Question = true };
         }
         return atom;
     }
@@ -1940,7 +1948,8 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
                 {
                     var leave = ParseLeave();
                     // A return or becomes of a when that is a value has read the when's arms, lines and all.
-                    if (leave is not (ReturnStmt { Value: WhenExpr } or BecomesStmt { Value: WhenExpr })) ExpectLineEnd();
+                    if (!(leave is ReturnStmt { Value: { } returned } && ReadsLines(returned)
+                          || leave is BecomesStmt { Value: { } became } && ReadsLines(became))) ExpectLineEnd();
                     return leave;
                 }
             }
@@ -1992,7 +2001,7 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
             var value = ParseValue(col);
             if (value is AtExpr at)
                 throw new CompileError(Li.PresetGlobalSyntax, at.Pos, $"a place from a manager is borrowed with '<-': {name}: {(type is { Name: "BorrowedCell" or "BorrowedSlice" } ? $"{type}" : $"&{type}")} <- ... from manager");
-            if (value is not WhenExpr) ExpectLineEnd();
+            if (!ReadsLines(value)) ExpectLineEnd();
             _values!.Add(name);
             FillLiteralCount(type, value);
             return new BindStmt(name, type, value, pos);
@@ -2015,7 +2024,7 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
             var value = ParseValue(col);
             if (value is AtExpr at)
                 throw new CompileError(Li.PresetGlobalSyntax, at.Pos, $"a place from a manager is borrowed with '<-': {name} <- ... from manager");
-            if (value is not WhenExpr) ExpectLineEnd();
+            if (!ReadsLines(value)) ExpectLineEnd();
             _values?.Add(name);
             return new BindStmt(name, TypeRef.Infer(pos), value, pos);
         }
@@ -2044,7 +2053,7 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
             }
             Expect(TokenKind.Eq, "'='");
             var value = ParseValue(col);
-            if (value is not WhenExpr) ExpectLineEnd();
+            if (!ReadsLines(value)) ExpectLineEnd();
             foreach (var (n, _) in names) _values!.Add(n);
             return new DestructureStmt(names, value, pos);
         }
@@ -2148,6 +2157,7 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
     private Expr ParseValue(int col)
     {
         if (IsIdent("when") && !StartsValue()) return ParseWhenValue(col);
+        _wholeValue = true;
         return ParseExpr();
     }
 
@@ -2496,6 +2506,7 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
                 if (Is(TokenKind.Newline) || Is(TokenKind.Eof)) return new ReturnStmt(null, pos);
                 if (IsIdent("if") && !StartsValue()) return new ReturnStmt(ParseIfValue(), pos);
                 if (IsIdent("when") && !StartsValue()) return new ReturnStmt(ParseWhenValue(pos.Col), pos);
+                _wholeValue = true;
                 return new ReturnStmt(ParseExpr(), pos);
             }
             case "throw":
@@ -2674,10 +2685,56 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
 
     // ── Expressions ─────────────────────────────────────────────────────────
 
-    /// The operators from loosest to tightest: `and` / `or` (one level, not mixed), comparisons (chained), ranges,
-    /// the bitwise operators (one level, not mixed), `+ -`, `* / %`, the unary `- not ~`, `**`, then calls, fields and
-    /// `[i]`.
+    /// The operators from loosest to tightest: `??`, `and` / `or` (one level, not mixed), comparisons (chained),
+    /// ranges, the bitwise operators (one level, not mixed), `+ -`, `* / %`, the unary `- not ~`, `**`, then calls,
+    /// fields and `[i]`.
     private Expr ParseExpr()
+    {
+        bool whole = _wholeValue;
+        _wholeValue = false;
+        return CoalesceTail(ParseSelect(), whole);
+    }
+
+    /// `value ?? fallback` after the value, if there is one. `??` groups to the right: `a ?? b ?? c` is `a ?? (b ?? c)`,
+    /// so each fallback may itself be missing until the last.
+    private Expr CoalesceTail(Expr value, bool whole)
+    {
+        if (!IsOp("??")) return value;
+        var op = Next().Pos;
+        // `value ?? break` (also `continue`, `return`, `throw`): the missing case leaves instead of giving a value, and
+        // nothing follows it.
+        if (IsKeyword(Cur) && Cur.Text is "break" or "continue" or "return" or "throw" && !StartsValue())
+        {
+            if (!whole)
+                throw Error(Li.ConditionalSyntax, $"'?? {Cur.Text}' leaves instead of giving a value, so it ends the whole value of a line: "
+                            + $"name the value first, v: T = x ?? {Cur.Text}");
+            var before = _linesBefore.ToList();
+            _linesBefore.Clear();
+            var leave = ParseLeave();
+            if (_linesBefore.Count > 0)
+                throw new CompileError(Li.ConditionalSyntax, leave.Pos, "a tuple taken apart for the next round needs lines of its own: write the when out");
+            _linesBefore.AddRange(before);
+            return Coalesce(value, leave, op);
+        }
+        var fallback = CoalesceTail(ParseSelect(), whole);
+        return Coalesce(value, new BecomesStmt(fallback, fallback.Pos), op);
+    }
+
+    /// `value ?? missing` as the `when` it is: `is None => missing` (a Check's failures, once the build knows the
+    /// type), and `else as` a hidden name that gives the value. A dot keeps the name apart from every source name.
+    private WhenExpr Coalesce(Expr value, Stmt missing, Pos pos)
+    {
+        var present = new ValueRef($"coalesced.{_tupleTemps++}", pos);
+        var arms = new List<WhenArm>
+        {
+            new(null, [new IsPattern(TypeRef.Simple("None", pos), null, pos)], [missing], pos) { OneLine = true },
+            new(null, null, [new BecomesStmt(present, pos)], pos) { OneLine = true },
+        };
+        return new WhenExpr(new WhenStmt(value, arms, pos) { ElseBinding = present }, pos) { FromCoalesce = true };
+    }
+
+    /// The old `c ? a : b`, which is reported, and everything tighter than `??`.
+    private Expr ParseSelect()
     {
         var e = ParseLogic();
         if (!Is(TokenKind.Question)) return e;
@@ -2877,7 +2934,8 @@ public sealed class Parser(List<Token> tokens, string file, bool isLibrary = fal
                 throw Error(Li.RemovedSpelling, $"you wrote {op.Text} in front of if c then a else b, so the condition and both values are all "
                             + $"places a failure could come from and it isn't clear which one {op.Text} receives: put {op.Text} "
                             + "on the call that fails, inside one of the values, or choose the value with when");
-            return new UnaryExpr(op.Text, ParseExpr(), op.Pos);
+            // `try f() ?? d` is `(try f()) ?? d`: the keyword stops before `??`.
+            return new UnaryExpr(op.Text, ParseSelect(), op.Pos);
         }
         return ParsePower();
     }

@@ -665,7 +665,13 @@ public sealed record IfExpr(Expr Cond, Expr Then, Expr Else, Pos Pos) : Expr(Pos
 
 /// `when` as a value: `x: T = when v` and arms that each give a value, `=> expr` on one line or a body that ends with
 /// `becomes v`. Every arm gives one, or leaves (return, break, continue).
-public sealed record WhenExpr(WhenStmt When, Pos Pos) : Expr(Pos);
+public sealed record WhenExpr(WhenStmt When, Pos Pos) : Expr(Pos)
+{
+    /// Written `value ?? fallback` (or `value ?? break`, `continue`, `return`, `throw`): an arm for the missing case
+    /// (`is None`, which the build turns into `is Crashables` for a Check) and `else as` an arm that gives the value.
+    /// It sits on one line, and the printer writes it back with `??`.
+    public bool FromCoalesce { get; init; }
+}
 
 /// `base.field` — a field of a value record, or (behind a pointer) a place.
 public sealed record FieldExpr(Expr Base, string Name, Pos Pos) : Expr(Pos);

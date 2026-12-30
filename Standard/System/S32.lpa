@@ -539,7 +539,7 @@ routine S32.pow_clamp(exponent: Me) -> Me
         negative_result => Me.MIN
         else => Me.MAX
     checked: Optional[Me] = try me.pow(exponent)
-    r: Me = checked.unwrap_or(limit)
+    r: Me = checked ?? limit
     return r
 
 # -- equality and ordering -------------------------------------------------------

@@ -72,7 +72,7 @@ routine start() -> None
     Console.show("sizes {flag_and_value} {sizeof[Optional[U8]]()} {sizeof[Optional[Bool]]()} {alignof[S64?]() == alignof[S64]()}")
     tried: S64? = try half(10)
     failed: S64? = try half(3)
-    Console.show("{tried} {failed} {tried.unwrap_or(0)} {failed.unwrap_or(0)}")
+    Console.show("{tried} {failed} {tried ?? 0} {failed ?? 0}")
     when counter_for(3)
         is Counter as made =>
             Console.show("made {made.n.peek()}")

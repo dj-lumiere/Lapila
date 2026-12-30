@@ -254,6 +254,12 @@ public sealed class Lexer(string file, string src, int line = 1, int col = 1)
                     text = "<-";
                     break;
                 case ',': kind = TokenKind.Comma; break;
+                case '?' when Peek() == '?':
+                    // `a ?? b` gives a missing value's fallback.
+                    Advance();
+                    kind = TokenKind.Op;
+                    text = "??";
+                    break;
                 case '?': kind = TokenKind.Question; break;
                 case '.': kind = TokenKind.Dot; break;
                 case '@':

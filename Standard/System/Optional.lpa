@@ -62,14 +62,6 @@ routine Optional[T].unwrap() -> T
         is T as value => return value
         is None => throw AbsentValueError()
 
-### The value if present, otherwise `default`.
-### :param default: The value to return when `me` is `none`.
-### :returns: The present value, or `default`.
-routine Optional[T].unwrap_or(default: T) -> T
-    when me
-        is T as value => return value
-        is None => return default
-
 ### The address an optional view `@T?` holds, or the zero address for None: how a link that outlives the place it
 ### views is kept (an Addr has no lifetime the build follows), turned back with `to[@T?]()` and a `when`.
 ### :typeparam T: The view type, a `@T`.

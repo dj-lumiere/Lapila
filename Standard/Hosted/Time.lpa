@@ -112,14 +112,14 @@ secret routine of_nanoseconds(nanoseconds: U64) -> Duration
 ### :returns: The current moment.
 @target(os: "wasip1")
 common routine Clock.now() -> Moment
-    return Moment.from_epoch(of_nanoseconds(wasi_clock(0).unwrap_or(0)))
+    return Moment.from_epoch(of_nanoseconds(wasi_clock(0) ?? 0))
 
 ### Reads a clock that only goes forward: the time since a start the runtime chooses. For measuring time and
 ### for deadlines (`Clock.monotonic() + 30ms`), not for the date.
 ### :returns: The reading. Subtract two readings to get the time between them.
 @target(os: "wasip1")
 common routine Clock.monotonic() -> Duration
-    return of_nanoseconds(wasi_clock(1).unwrap_or(0))
+    return of_nanoseconds(wasi_clock(1) ?? 0)
 
 ### Reads the processor time the program has used. A runtime without that clock gives the time since its start that
 ### `Clock.monotonic()` reads, which the one thread a WASI program has spends running it or waiting.

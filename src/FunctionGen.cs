@@ -2308,7 +2308,7 @@ public sealed partial class FunctionGen
         if (_values.ContainsKey(b.Name) && !b.Borrows)
             throw Err(Li.NameBoundTwice, b.Pos, $"'{b.Name}' is bound already where this line is: a name is bound once, so give this value its own name"
                 + (_stackPlaces.ContainsKey(b.Name) ? $", or change the place with {b.Name} <- value" : ""));
-        if (value is WhenExpr)
+        if (value is WhenExpr { FromCoalesce: false })
             throw Err(Li.BindingTypeUnknown, value.Pos, $"a when gives each arm's value to the binding, and the binding says the type: {b.Name}: T = when ...");
         if (LiteralOnly(value))
             throw Err(Li.BindingTypeUnknown, value.Pos, $"a literal takes its type from where it goes, and '{b.Name}' has no written type to give it: "
@@ -3188,6 +3188,7 @@ public sealed partial class FunctionGen
         if (e is FieldExpr narrowedField && NarrowedType(narrowedField) is { } narrowedType) return narrowedType;
         switch (e)
         {
+            case WhenExpr { FromCoalesce: true } coalesce: return CoalescedType(coalesce);
             case WhenExpr: return null;
             case IfExpr ie: return Infer(ie.Then) ?? Infer(ie.Else);
             case RangeExpr r: throw Err(Li.LoopSource, r.Pos, "a range is walked by a for loop: for i in a til b");
@@ -4876,6 +4877,7 @@ public sealed partial class FunctionGen
     /// `x: T = when ...`: the arms each give a T, met at one block.
     private Val EvalWhenValue(WhenExpr w, DType expected)
     {
+        if (w.FromCoalesce) w = FitCoalesce(w);
         if (expected is VariantType { Args.Count: 1 } open && Crashing.IsCheck(open))
             throw Err(Li.WhenObservation, w.Pos, "a Check takes what can fail from the check that makes it, and a when's arms would each make "
                 + "their own: observe each check in its own when instead");
@@ -4901,6 +4903,41 @@ public sealed partial class FunctionGen
         }
         string edges = string.Join(", ", frame.Incoming.Select(i => $"[ {i.Op}, %{i.Pred} ]"));
         return new Val(EmitTmp($"phi {expected.Llvm} {edges}"), expected);
+    }
+
+    /// The type `value ?? fallback` gives: what an Optional or a Check holds, or the fallback's when the value's type
+    /// isn't known yet.
+    private DType? CoalescedType(WhenExpr w)
+    {
+        if (Infer(w.When.Value!) is VariantType v && (v.IsOptional || Crashing.IsCheck(v))) return v.Args[0];
+        return w.When.Arms[0].Body is [BecomesStmt { Value: var fallback }] ? Infer(fallback) : null;
+    }
+
+    /// `value ?? missing` against the value's type: the missing case of a `T?` is `is None`, of a `Check[T]` every
+    /// failure, and another type is never missing.
+    private WhenExpr FitCoalesce(WhenExpr w)
+    {
+        var missingArm = w.When.Arms[0];
+        switch (Infer(w.When.Value!))
+        {
+            case VariantType { IsOptional: true }:
+                return w;
+            case VariantType v when Crashing.IsCheck(v) || Crashing.IsUnion(v):
+            {
+                // A when on a Check names its value with an arm of its own, not else.
+                var at = missingArm.Pos;
+                var present = w.When.ElseBinding!;
+                var failures = new IsPattern(new TypeRef("Crashables", [], at) { Path = Compiler.SystemModule }, null, at);
+                var value = new IsPattern(new TypeRef("$value", [], at) { Known = v.Args[0] }, present, at);
+                List<WhenArm> arms = [missingArm with { Cases = [failures] }, w.When.Arms[1] with { Cases = [value] }];
+                return w with { When = w.When with { Arms = arms, ElseBinding = null } };
+            }
+            case { } other:
+                throw Err(Li.WhenSubject, w.Pos, $"the left side of ?? is a {other}, which is never missing, so there is nothing to fall back from: "
+                    + "?? takes a T? (try f()) or a Check[T] (check f())");
+            default:
+                return w;
+        }
     }
 
     /// Where a write template finds write_str, whatever the file imports.
@@ -6878,6 +6915,10 @@ public sealed partial class FunctionGen
             throw Err(Li.RemovedMethod, m.Pos, m.Name == "between"
                 ? "a range check is a chained comparison: `lo <= x <= hi`"
                 : "a range check is a chained comparison: `lo <= x < end`");
+        // A missing value's fallback is the operator, which only works out the fallback when it is needed.
+        if (m is { Name: "unwrap_or", Args.Count: 1 } && rt is VariantType { IsOptional: true })
+            throw Err(Li.RemovedMethod, m.Pos, $"{rt} has no method 'unwrap_or': the fallback is written with ??, "
+                + $"{new Printer().Expr(m.Receiver, 1)} ?? {new Printer().Expr(m.Args[0], 1)}");
         if (m.Name.EndsWith("_result", StringComparison.Ordinal))
             throw Err(Li.RemovedMethod, m.Pos, $"{rt} has no method '{m.Name}': the _result forms are gone: receive the failure of "
                 + $"'{m.Name[..^"_result".Length]}' with check or try in front of the call");

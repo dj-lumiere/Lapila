@@ -1017,7 +1017,7 @@ public static class Pausable
                         lines.AddRange(arm.Body.SelectMany(x => Rewrite(x, 0)));
                         arms.Add(arm with { Body = lines, OneLine = false });
                     }
-                    var value = new WhenExpr(new WhenStmt(subject, arms, we.When.Pos) { ElseBinding = we.When.ElseBinding }, we.Pos);
+                    var value = new WhenExpr(new WhenStmt(subject, arms, we.When.Pos) { ElseBinding = we.When.ElseBinding }, we.Pos) { FromCoalesce = we.FromCoalesce };
                     BindValue(b, value);
                     break;
                 }

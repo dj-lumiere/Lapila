@@ -1,0 +1,57 @@
+# `value ?? fallback` gives a missing value's fallback (None of a T?, any failure of a Check[T]), groups to the right, and
+# `?? break`, `?? continue`, `?? return x`, `?? throw e` leave instead of giving one.
+
+import Hosted
+
+crashable NopeError
+    code: S64
+
+routine NopeError.message_into[TWriter](out: @TWriter) -> None
+needs TWriter obeys Writer
+    out.write("nope")
+    return
+
+routine parse(n: S64) -> S64
+    if n < 0
+        throw NopeError(code: n)
+    return n
+
+routine first_negative(limit: S64) -> S64
+    for i in 0 til limit
+        v: S64 = try parse(n: 2 - i) ?? return i
+        Console.show("ok {v}")
+    return -1
+
+routine sum_until_bad(limit: S64) -> S64
+    sum: &S64 <- 0
+    for i in 0 til limit
+        v: S64 = try parse(n: 3 - i) ?? break
+        sum += v
+    return sum
+
+routine sum_skipping(limit: S64) -> S64
+    sum: &S64 <- 0
+    for i in 0 til limit
+        v: S64 = check parse(n: i % 3 - 1) ?? continue
+        sum += v
+    return sum
+
+routine strict(n: S64) -> S64
+    v: S64 = try parse(n: n) ?? throw NopeError(code: 99)
+    return v + 1
+
+routine start() -> None
+    big: S64 = S64.MAX
+    a = try big + 1 ?? 7
+    b: S64 = check parse(n: -3) ?? -1
+    c: S64 = try parse(n: 4) ?? 0
+    Console.show("{a} {b} {c}")
+    Console.show("{try big + 1 ?? 0} {(try big - 1) ?? 0}")
+    d: S64 = try parse(n: -1) ?? try parse(n: -2) ?? 42
+    Console.show("{d}")
+    Console.show("{first_negative(limit: 5)} {sum_until_bad(limit: 10)} {sum_skipping(limit: 6)}")
+    Console.show("{strict(n: 1)}")
+    when check strict(n: -5)
+        is NopeError as e => Console.show("strict passed on {e.code}")
+        is S64 as n => Console.show("{n}")
+    return

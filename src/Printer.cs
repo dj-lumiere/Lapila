@@ -91,7 +91,7 @@ public sealed class Printer
     {
         switch (s)
         {
-            case BindStmt { Type.Inferred: true, Value: WhenExpr w } b:
+            case BindStmt { Type.Inferred: true, Value: WhenExpr { FromCoalesce: false } w } b:
                 Line(s, indent, $"{Name(b.Name)} = when{(w.When.Value is null ? "" : " " + Expr(w.When.Value))}");
                 Arms(w.When, indent + 1, asValue: true);
                 break;
@@ -107,14 +107,14 @@ public sealed class Printer
             case BindStmt { Value: ClaimExpr claim } b:
                 Line(s, indent, $"{Name(b.Name)}: {Type(b.Type)}{(claim.Contents is null ? "" : " <- " + Expr(claim.Contents))}");
                 break;
-            case BindStmt { Value: WhenExpr w } b:
+            case BindStmt { Value: WhenExpr { FromCoalesce: false } w } b:
                 Line(s, indent, $"{Name(b.Name)}: {Type(b.Type)} = when{(w.When.Value is null ? "" : " " + Expr(w.When.Value))}");
                 Arms(w.When, indent + 1, asValue: true);
                 break;
             case BindStmt b:
                 Line(s, indent, $"{Name(b.Name)}: {Type(b.Type)} = {Expr(b.Value)}");
                 break;
-            case DestructureStmt { Value: WhenExpr w } d:
+            case DestructureStmt { Value: WhenExpr { FromCoalesce: false } w } d:
                 Line(s, indent, $"{string.Join(", ", d.Names.Select(n => Name(n.Name)))} = when{(w.When.Value is null ? "" : " " + Expr(w.When.Value))}");
                 Arms(w.When, indent + 1, asValue: true);
                 break;
@@ -163,7 +163,7 @@ public sealed class Printer
                 }
                 break;
             }
-            case ReturnStmt { Value: WhenExpr w }:
+            case ReturnStmt { Value: WhenExpr { FromCoalesce: false } w }:
                 Line(s, indent, $"return when{(w.When.Value is null ? "" : " " + Expr(w.When.Value))}");
                 Arms(w.When, indent + 1, asValue: true);
                 break;
@@ -201,7 +201,7 @@ public sealed class Printer
                 Line(s, indent, st.Inject is null ? $"steal {Expr(st.From)} as {st.Name}"
                     : $"steal {Expr(st.From)} as {st.Name} inject {Expr(st.Inject, 0)}");
                 break;
-            case BecomesStmt { Value: WhenExpr w } b:
+            case BecomesStmt { Value: WhenExpr { FromCoalesce: false } w } b:
                 Line(s, indent, $"becomes when{(w.When.Value is null ? "" : " " + Expr(w.When.Value))}");
                 Arms(w.When, indent + 1, asValue: true);
                 break;
@@ -239,7 +239,7 @@ public sealed class Printer
             string head = arm.IsElse
                 ? "else" + (w.ElseBinding is { } rest ? $" as {Name(rest.Name)}" : "")
                 : arm.Cond is not null ? Expr(arm.Cond) : string.Join(", ", arm.Cases!.Select(c => Expr(c)));
-            if (asValue && arm.Body is [BecomesStmt { Value: not WhenExpr } one])
+            if (asValue && arm.Body is [BecomesStmt { Value: not WhenExpr { FromCoalesce: false } } one])
             {
                 _sb.Append(Indent(indent)).Append(head).Append(" => ").Append(Expr(one.Value)).Append('\n');
                 continue;
@@ -259,7 +259,7 @@ public sealed class Printer
     }
 
     /// Whether a statement arm fits after `=>`: a leave, or a call.
-    private static bool OneLineArm(Stmt s) => s is ReturnStmt { Value: not WhenExpr } or JumpStmt or UnreachableStmt or TodoStmt
+    private static bool OneLineArm(Stmt s) => s is ReturnStmt { Value: not WhenExpr { FromCoalesce: false } } or JumpStmt or UnreachableStmt or TodoStmt
         or ContinueStmt or BreakStmt or NothingStmt or ExprStmt { Annotations.Count: 0 };
 
     // ── Expressions ─────────────────────────────────────────────────────────
@@ -369,6 +369,21 @@ public sealed class Printer
             }
             case IfExpr i:
                 return $"if {Expr(i.Cond)} then {Expr(i.Then)} else {Expr(i.Else)}";
+            case WhenExpr { FromCoalesce: true, When: { Value: { } value, Arms: [{ Body: [var missing] }, ..] } }:
+            {
+                // `??` binds loosest and groups to the right, and a `try` stops before it: only a value that is itself
+                // a `??` goes in parentheses.
+                string fallback;
+                if (missing is BecomesStmt { Value: var given }) fallback = Expr(given);
+                else
+                {
+                    var leave = new Printer();
+                    leave.Stmt(missing, 0);
+                    fallback = leave.ToString().Trim();
+                }
+                string text = value is WhenExpr { FromCoalesce: true } ? $"({Expr(value)}) ?? {fallback}" : $"{Expr(value)} ?? {fallback}";
+                return parentPrec > 0 ? $"({text})" : text;
+            }
             case AsmCondExpr a:
                 return a.Type is null ? a.Name : $"{a.Name}[{Type(a.Type)}]";
             case ClaimExpr c:
@@ -425,7 +440,7 @@ public sealed class Printer
         // `try` and `check` take the whole expression after them.
         if (op is "try" or "check")
         {
-            string taken = $"{op} {Expr(operand)}";
+            string taken = operand is WhenExpr { FromCoalesce: true } ? $"{op} ({Expr(operand)})" : $"{op} {Expr(operand)}";
             return parentPrec > 0 ? $"({taken})" : taken;
         }
         string inner = Expr(operand, Operators.UnaryPrecedence);

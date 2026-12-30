@@ -1518,8 +1518,8 @@ routine start() -> None
   `?` asks whether there is a link, the call asks whether what it points at still lives. Without a keyword a call on a
   `T?` is still an error.
 - **`try` and `check` take the failure as a value.** `try f(x)` gives `T?` (`Optional[T]`, `None` on failure), `check f(x)`
-  gives `Check[T]`, the value or the failure. The word takes the rest of the expression: `check a(x) + b(y)` runs the
-  calls left to right and the first failure ends it. A `when` on a `Check` observes the value (`is S64 as v`, required)
+  gives `Check[T]`, the value or the failure. The word takes the rest of the expression up to a `??`: `check a(x) + b(y)`
+  runs the calls left to right and the first failure ends it. A `when` on a `Check` observes the value (`is S64 as v`, required)
   and the failures: `is NotFoundError as e` one crashable, `is FsError as e` a variant of crashables (the ones the
   `Check` can hold), `is Crashables as e` every crashable the other arms don't name, `else as e` the rest. Failures no
   arm observes go on to the caller (as if `is Crashables as e => throw e` were written): a `try` or `check` above
@@ -1527,6 +1527,13 @@ routine start() -> None
   is `return when check f(x)` + `is T as v => v`. `throw e` of a caught crashable, a `Crashables`, or a variant of
   crashables gives it to the caller as it is. A binding may be written `r: Check[S64] = check f(x)`: the check gives
   the list.
+- **`??` gives a fallback.** `x ?? d` is the value a `T?` or a `Check[T]` holds, or `d` when it is `None` or a failure
+  (`d` is worked out only then): `n: S64 = try parse(t) ?? 0`, `check f(x) ?? -1`. It binds loosest and groups to the
+  right (`try a() ?? try b() ?? 0` tries `b` only when `a` fails), and `try f() ?? d` is `(try f()) ?? d`. A binding
+  without a type takes `T` from it (`n = try big + 1 ?? 0`). Instead of a value the missing case may leave:
+  `v: S64 = try parse(t) ?? break` (also `continue`, `return x`, `throw e`), only as the whole value of a binding or a
+  `return`. A left side that is never missing is LP-S1151. There is no `unwrap_or`: `x.unwrap_or(d)` is LP-S1190 and
+  says to write `x ?? d`.
 - **The builder collects what each call can throw.** A routine's list is its own `throw`s and the failures it
   passes on (from its callees' lists, a fixed point over recursion), and a `Check[T]` is the variant of `T` and that
   list: as big as its largest branch, tagged by each branch's type ID, no heap, nothing looked up while the program
