@@ -122,7 +122,7 @@ S 111 ParseError
 S 112 CompilationError
 S 113 ImportNameCollision
 S 114 ImportPositionViolation
-S 115 ImportNonOpenSymbol
+S 115 ImportedMemberNotFound
 S 116 ModuleNotInLanguageStandardLibrary
 S 150 ProtocolConstraintViolation
 S 151 ValueTypeConstraintViolation
@@ -233,6 +233,7 @@ S 445 BundleWithoutParameters
 S 446 RecursiveBundle
 S 447 UnsharedRevareDeclaration
 S 448 GlobalChangedAcrossThreads
+S 449 RoutineSameAsStandard
 S 450 MemberNotFound
 S 451 TypeNotMemberVariableInitializable
 S 452 DuplicateMemberVariableInitializer
